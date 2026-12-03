@@ -1,10 +1,11 @@
 "use client";
 import "../styles/globals.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Spinner } from "@heroui/react";
 import Link from "next/link";
+import { evaluateSession, persistSession, SESSION_EXPIRED_MESSAGE } from "@/lib/session";
 
 export const Login = () => {
   const [email, setEmail] = useState("");
@@ -12,7 +13,19 @@ export const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const router = useRouter();
+
+  useEffect(() => {
+    const status = evaluateSession();
+    if (status === "valid") {
+      router.replace("/home");
+      return;
+    }
+    setSessionExpired(status === "expired");
+    setSessionReady(true);
+  }, [router]);
 
   const validateEmail = (email: string) => {
     const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -52,8 +65,7 @@ export const Login = () => {
           setError(data.message || "Credenciales incorrectas. Intenta de nuevo.");
           setLoading(false); // Desactiva el spinner si hay error
         } else {
-          localStorage.setItem("token", data.token);
-          document.cookie = `token=${data.token}; path=/;`;
+          persistSession(data.token);
 
           // Mantén el spinner y redirige
           router.push("/home");
@@ -64,6 +76,10 @@ export const Login = () => {
       }
     }, 2000); // Simula la demora de 2 segundos
   };
+
+  if (!sessionReady) {
+    return <section className="h-screen bg-white" />;
+  }
 
   return (
     <section className="flex flex-col items-center h-screen font-serif antialiased md:flex-row">
@@ -96,6 +112,15 @@ export const Login = () => {
                      <h1 className="mt-12 text-2xl font-bold leading-tight text-center text-gray-800">
              Inicia sesión en tu cuenta
            </h1>
+
+          {sessionExpired && (
+            <div
+              className="px-4 py-3 mt-4 text-green-800 bg-green-100 border border-green-600 rounded"
+              role="status"
+            >
+              {SESSION_EXPIRED_MESSAGE}
+            </div>
+          )}
 
           {error && (
             <div className="px-4 py-3 mt-4 text-red-700 bg-red-100 border border-red-400 rounded">

@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation"
 import { Divider, Avatar } from "@heroui/react"
 import { useProfile } from '@/hooks/useProfile';
 import { useAvatarContext } from '@/contexts/AvatarContext';
+import { clearSession } from '@/lib/session';
 
 type NavItem = {
   href: string;
@@ -122,8 +123,7 @@ export const SideBar = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("token");
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+    clearSession();
     router.push("/");
   };
 
