@@ -1,11 +1,16 @@
 // components/ConditionalLayout.tsx
 "use client"
-import React, { PropsWithChildren } from 'react';
+import React, { PropsWithChildren, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { SideBar } from './sidebar';
+import { renewSession } from '@/lib/session';
 
 const ConditionalLayout: React.FC<PropsWithChildren<{}>> = ({ children }) => {
   const pathname = usePathname();
+
+  useEffect(() => {
+    renewSession();
+  }, [pathname]);
 
   // Ajusta estas condiciones si tus rutas de login o recuperar contraseña son diferentes
   const isLoginPage = pathname === '/'; // Página de login

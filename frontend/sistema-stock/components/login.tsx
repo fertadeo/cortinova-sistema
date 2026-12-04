@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Spinner } from "@heroui/react";
 import Link from "next/link";
-import { evaluateSession, persistSession, SESSION_EXPIRED_MESSAGE } from "@/lib/session";
+import { evaluateSession, persistSession } from "@/lib/session";
 
 export const Login = () => {
   const [email, setEmail] = useState("");
@@ -14,16 +14,13 @@ export const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
-    const status = evaluateSession();
-    if (status === "valid") {
+    if (evaluateSession() === "valid") {
       router.replace("/home");
       return;
     }
-    setSessionExpired(status === "expired");
     setSessionReady(true);
   }, [router]);
 
@@ -112,15 +109,6 @@ export const Login = () => {
                      <h1 className="mt-12 text-2xl font-bold leading-tight text-center text-gray-800">
              Inicia sesión en tu cuenta
            </h1>
-
-          {sessionExpired && (
-            <div
-              className="px-4 py-3 mt-4 text-green-800 bg-green-100 border border-green-600 rounded"
-              role="status"
-            >
-              {SESSION_EXPIRED_MESSAGE}
-            </div>
-          )}
 
           {error && (
             <div className="px-4 py-3 mt-4 text-red-700 bg-red-100 border border-red-400 rounded">
