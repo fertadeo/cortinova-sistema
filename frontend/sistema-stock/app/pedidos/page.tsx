@@ -6,7 +6,10 @@ import { PedidoEstado, estadoColors } from "@/types/pedido";
 import { jsPDF } from "jspdf";
 import Notification from "@/components/notification";
 
+const pesos = (importe: number) => Number(importe).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+
 interface Pedido {
+  total: number;
   id: number;
   fecha_pedido: string;
   fecha_entrega: string | null;
@@ -14,6 +17,9 @@ interface Pedido {
   presupuesto_id: number;
   pedido_json: {
     numeroPresupuesto: string;
+    pagos?: { importe: number; fecha: string; tipo?: string }[];
+    pagado?: number;
+    saldo?: number;
     productos: Array<{
       nombre: string;
       cantidad: number;
@@ -150,7 +156,71 @@ const ProduccionModal = ({ isOpen, onClose, pedido, onConfirm }: ProduccionModal
   );
 };
 
+function CobrarPedido({ pedido, actualizar }: {
+  pedido: Pedido;
+  actualizar: (datos: Pedido['pedido_json']) => void;
+}) {
+  const [valor, setValor] = useState('');
+  const [verificado, setVerificado] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const [mensaje, setMensaje] = useState('');
+  const anterior = pedido.pedido_json.pagos == null;
+  const saldo = Math.round(Number(pedido.pedido_json.saldo ?? pedido.total) * 100);
+  const importe = /^\d+([.,]\d{1,2})?$/.test(valor) ? Math.round(Number(valor.replace(',', '.')) * 100) : 0;
+  const valido = importe > 0 && importe <= saldo && (!anterior || verificado);
+
+  async function registrar() {
+    if (guardando || !valido) return;
+    setGuardando(true);
+    setMensaje('');
+    try {
+      const respuesta = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/pedidos/${pedido.id}/pagos`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ importe, saldoEsperado: saldo, sinPagosPrevios: verificado })
+      });
+      const datos = await respuesta.json();
+      if (datos.pedido_json) {
+        actualizar(datos.pedido_json);
+        setValor('');
+      }
+      setMensaje(respuesta.ok ? 'Pago registrado.' : datos.message || 'No se pudo registrar el pago.');
+    } catch {
+      setMensaje('No se recibió la confirmación. Actualizá la página y revisá el historial antes de volver a cobrar.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  if (pedido.estado === PedidoEstado.CANCELADO) return null;
+  return <div className="pt-2 text-sm space-y-2">
+    {saldo > 0 && <>
+      {anterior && <label className="flex items-center gap-2">
+        <input type="checkbox" checked={verificado} disabled={guardando}
+          onChange={e => setVerificado(e.target.checked)} />
+        Verifiqué que no hay otros pagos pendientes de registrar para este pedido anterior.
+      </label>}
+      <div className="flex flex-wrap items-end gap-2">
+        <label>Importe del pago ($)
+          <input className="block rounded-lg border bg-transparent p-2" inputMode="decimal"
+            placeholder="0,00" value={valor} disabled={guardando}
+            onChange={e => { setValor(e.target.value); setMensaje(''); }} />
+        </label>
+        <Button variant="flat" isDisabled={guardando} onPress={() => {
+          setValor((saldo / 100).toFixed(2).replace('.', ',')); setMensaje('');
+        }}>Usar saldo total</Button>
+        <Button color="primary" isLoading={guardando} isDisabled={!valido || guardando}
+          onPress={registrar}>Registrar pago</Button>
+      </div>
+      {valor && <p>{importe <= 0 ? 'Ingresá un importe positivo con hasta dos decimales.'
+        : importe > saldo ? 'El pago supera el saldo pendiente.'
+        : 'Saldo después del pago · ' + pesos((saldo - importe) / 100)}</p>}
+    </>}
+    {mensaje && <p role="status">{mensaje}</p>}
+  </div>;
+}
+
 interface DetalleModalProps {
+  actualizarPago: (datos: Pedido['pedido_json']) => void;
   isOpen: boolean;
   onClose: () => void;
   pedido: Pedido;
@@ -158,7 +228,7 @@ interface DetalleModalProps {
   onMarcarComoEntregado: (pedido: Pedido) => void;
 }
 
-const DetalleModal = ({ isOpen, onClose, pedido, onMarcarComoListo, onMarcarComoEntregado }: DetalleModalProps) => {
+const DetalleModal = ({ actualizarPago, isOpen, onClose, pedido, onMarcarComoListo, onMarcarComoEntregado }: DetalleModalProps) => {
   // Función para formatear detalles específicamente para el PDF de confección
   const formatearDetallesParaConfeccion = (detalles: any) => {
     // Validar que detalles no sea undefined o null
@@ -369,6 +439,19 @@ const DetalleModal = ({ isOpen, onClose, pedido, onMarcarComoListo, onMarcarComo
                 <div><span className="font-medium">Estado:</span> {pedido.estado}</div>
               </div>
             </div>
+
+            <section className="p-4 rounded-xl bg-default-100 space-y-1">
+              <h3 className="font-semibold">Pagos del pedido</h3>
+              <p>Total · {pesos(pedido.total)}</p>
+              {pedido.pedido_json.pagos ? <>
+                {pedido.pedido_json.pagos.map((pago, i) => (
+                  <p key={i}>{pago.tipo || 'Entrega'} {i + 1} · {new Date(pago.fecha).toLocaleString('es-AR')} · {pesos(pago.importe)}</p>
+                ))}
+                <p>Pagado · {pesos(pedido.pedido_json.pagado ?? 0)}</p>
+                <p className="font-semibold">Saldo pendiente · {pesos(pedido.pedido_json.saldo ?? pedido.total)}</p>
+              </> : <p>Sin información de pagos.</p>}
+              <CobrarPedido pedido={pedido} actualizar={actualizarPago} />
+            </section>
 
             {/* Productos */}
             <div>
@@ -810,7 +893,7 @@ export default function PedidosPage() {
       
       if (data.success) {
         // Actualizar la lista de pedidos
-        setPedidos(pedidos.map(pedido => 
+        setPedidos(prev => prev.map(pedido =>
           pedido.id === selectedPedido.id 
             ? { ...pedido, estado: PedidoEstado.EN_PRODUCCION, fecha_entrega: fechaEntrega.toISOString() }
             : pedido
@@ -843,7 +926,7 @@ export default function PedidosPage() {
       
       if (data.success) {
         // Actualizar la lista de pedidos
-        setPedidos(pedidos.map(p => 
+        setPedidos(prev => prev.map(p =>
           p.id === pedido.id 
             ? { ...p, estado: PedidoEstado.LISTO_ENTREGA }
             : p
@@ -876,7 +959,7 @@ export default function PedidosPage() {
       
       if (data.success) {
         // Actualizar la lista de pedidos
-        setPedidos(pedidos.map(p => 
+        setPedidos(prev => prev.map(p =>
           p.id === pedido.id 
             ? { ...p, estado: PedidoEstado.ENTREGADO }
             : p
@@ -997,7 +1080,12 @@ export default function PedidosPage() {
         <TableBody emptyContent="No hay pedidos que coincidan con la búsqueda">
           {filteredPedidos.map((pedido) => (
             <TableRow key={pedido.id}>
-              <TableCell>{pedido.pedido_json.numeroPresupuesto}</TableCell>
+              <TableCell>
+                {pedido.pedido_json.numeroPresupuesto}
+                {pedido.pedido_json.saldo != null && <p className="text-xs">
+                  {pedido.pedido_json.saldo === 0 ? 'Pagado' : 'Saldo ' + pesos(pedido.pedido_json.saldo)}
+                </p>}
+              </TableCell>
               <TableCell>
                 {new Date(pedido.fecha_pedido).toLocaleDateString('es-AR')}
               </TableCell>
@@ -1123,7 +1211,7 @@ export default function PedidosPage() {
                       </Button>
                     </Tooltip>
                   )}
-                  <Tooltip content="Ver detalles">
+                  <Tooltip content="Ver detalles y pagos">
                     <Button 
                       isIconOnly 
                       size="sm" 
@@ -1164,6 +1252,12 @@ export default function PedidosPage() {
             setSelectedPedidoDetalle(null);
           }}
           pedido={selectedPedidoDetalle}
+          actualizarPago={datos => {
+            const aplicar = (p: Pedido) => p.id === selectedPedidoDetalle.id
+              ? { ...p, pedido_json: datos } : p;
+            setPedidos(prev => prev.map(aplicar));
+            setSelectedPedidoDetalle(prev => prev && aplicar(prev));
+          }}
           onMarcarComoListo={handleMarcarComoListo}
           onMarcarComoEntregado={handleMarcarComoEntregado}
         />

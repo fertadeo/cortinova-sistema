@@ -1,6 +1,7 @@
 // PresupuestosTable.tsx - Updated price formatting
 'use client';
 
+import RevisionPedido from './RevisionPedido';
 import { useEffect, useState } from 'react';
 import {
   Table,
@@ -126,7 +127,7 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
     esEstimativo?: boolean; // Campo para identificar presupuestos estimativos
     opciones?: Array<{id: string, nombre: string, activa: boolean}>; // Opciones del presupuesto estimativo
   } | null>(null);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
+
   const [presupuestoToConfirm, setPresupuestoToConfirm] = useState<Presupuesto | null>(null);
   const [notification, setNotification] = useState<{
     message: string;
@@ -166,7 +167,7 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
 
           clearTimeout(timeoutId);
 
-          if (!presupuestosResponse.ok || !pedidosResponse.ok) {
+          if (!presupuestosResponse.ok || (!pedidosResponse.ok && pedidosResponse.status !== 404)) {
             throw new Error(`Error al cargar los datos: ${presupuestosResponse.status} / ${pedidosResponse.status}`);
           }
         } catch (fetchError: any) {
@@ -178,7 +179,7 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
         }
 
         const presupuestosData = await presupuestosResponse.json();
-        const pedidosData = await pedidosResponse.json();
+        const pedidosData = pedidosResponse.status === 404 ? [] : await pedidosResponse.json();
 
         // Asegurarnos de acceder a la propiedad data si existe
         const presupuestos = presupuestosData.data || presupuestosData;
@@ -684,8 +685,17 @@ const formatearDetallesProducto = (item: Item) => {
   };
 
   const handleOpenConfirmModal = (presupuesto: Presupuesto) => {
-    setPresupuestoToConfirm(presupuesto);
-    setShowConfirmModal(true);
+    let datos = presupuesto.presupuesto_json;
+    try {
+      if (typeof datos === 'string') datos = JSON.parse(datos);
+    } catch {
+      datos = null;
+    }
+    if (!Array.isArray(datos?.productos) || !datos.productos.length) {
+      setNotification({ message: 'No hay productos para revisar. Revisá el presupuesto.', variant: 'error' });
+      return;
+    }
+    setPresupuestoToConfirm({ ...presupuesto, presupuesto_json: datos });
   };
 
   const handleOpenDeleteModal = (presupuesto: Presupuesto) => {
@@ -803,12 +813,12 @@ const formatearDetallesProducto = (item: Item) => {
         fetch(`${process.env.NEXT_PUBLIC_API_URL}/pedidos`)
       ]);
 
-      if (!presupuestosResponse.ok || !pedidosResponse.ok) {
+      if (!presupuestosResponse.ok || (!pedidosResponse.ok && pedidosResponse.status !== 404)) {
         throw new Error('Error al actualizar los datos');
       }
 
       const presupuestosData = await presupuestosResponse.json();
-      const pedidosData = await pedidosResponse.json();
+      const pedidosData = pedidosResponse.status === 404 ? [] : await pedidosResponse.json();
 
       const pedidos = pedidosData.data || pedidosData;
       const presupuestosConfirmados = new Set(
@@ -964,94 +974,7 @@ const formatearDetallesProducto = (item: Item) => {
               {presupuesto.estado === "Confirmado" ? "Pedido Confirmado" : "Convertir a Pedido"}
             </Button>
 
-            <Modal 
-              isOpen={showConfirmModal} 
-              onClose={() => {
-                setShowConfirmModal(false);
-                setPresupuestoToConfirm(null);
-              }}
-              backdrop="opaque"
-              classNames={{
-                backdrop: "bg-black/20 backdrop-blur-sm"
-              }}
-            >
-              <ModalContent>
-                {presupuestoToConfirm && (
-                  <>
-                    <ModalHeader>
-                      <h3 className="text-xl font-bold">Confirmar Pedido</h3>
-                    </ModalHeader>
-                    <ModalBody>
-                      <div className="space-y-4">
-                        <p className="text-default-600">¿Estás seguro de proceder?</p>
-                        <div className="p-4 space-y-2 rounded-lg bg-default-50">
-                          <h4 className="font-medium">Datos del pedido:</h4>
-                          <p>N° Presupuesto: {formatearNumeroPresupuesto(presupuestoToConfirm.numero_presupuesto)}</p>
-                          <p>Cliente: {presupuestoToConfirm.cliente_nombre}</p>
-                          <p>Teléfono: {presupuestoToConfirm.cliente_telefono}</p>
-                          {presupuestoToConfirm.cliente_email && (
-                            <p>Email: {presupuestoToConfirm.cliente_email}</p>
-                          )}
-                          <div className="space-y-1">
-                            <p>Subtotal: ${Number(presupuestoToConfirm.subtotal).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</p>
-                            {presupuestoToConfirm.descuento > 0 && (
-                              <p className="text-green-600">Descuento: -${Number(presupuestoToConfirm.descuento).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</p>
-                            )}
-                            <p className="font-bold text-lg">Total: ${Number(presupuestoToConfirm.total).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</p>
-                          </div>
-                          <div className="mt-4">
-                            <p className="font-medium mb-3">Productos:</p>
-                            <div className="space-y-3">
-                              {presupuestoToConfirm.items.map((item, index) => (
-                                <div key={index} className="p-3 bg-white rounded-lg border border-gray-200">
-                                  <div className="space-y-1">
-                                    {formatearDetallesProducto(item).map((detalle, detalleIndex) => (
-                                      <div key={detalleIndex} className="text-sm">
-                                        {detalleIndex === 0 ? (
-                                          <span className="font-semibold text-blue-600">{detalle}</span>
-                                        ) : (
-                                          <span className="text-gray-600">{detalle}</span>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </ModalBody>
-                    <ModalFooter>
-                      <Button
-                        color="danger"
-                        variant="light"
-                        onPress={() => {
-                          setShowConfirmModal(false);
-                          setPresupuestoToConfirm(null);
-                        }}
-                      >
-                        Cancelar
-                      </Button>
-                      <Button
-                        color="success"
-                        onPress={() => {
-                          if (presupuestoToConfirm) {
-                            handleConvertirAPedido(presupuestoToConfirm.id);
-                            setShowConfirmModal(false);
-                            setPresupuestoToConfirm(null);
-                          }
-                        }}
-                        isLoading={convertingPresupuestoId === presupuestoToConfirm?.id}
-                        isDisabled={convertingPresupuestoId === presupuestoToConfirm?.id}
-                      >
-                        Confirmar Pedido
-                      </Button>
-                    </ModalFooter>
-                  </>
-                )}
-              </ModalContent>
-            </Modal>
+
           </div>
         );
       case "acciones":
@@ -1188,80 +1111,22 @@ const formatearDetallesProducto = (item: Item) => {
     }
   };
 
-  const handleConvertirAPedido = async (presupuestoId: number) => {
+  const handleConvertirAPedido = async (presupuestoId: number, revision: object) => {
     try {
       setConvertingPresupuestoId(presupuestoId);
       setIsUpdating(true);
-
-      // Simular delay de 1.5 segundos
-      await new Promise(resolve => setTimeout(resolve, 1500));
-      
-      // Obtener el presupuesto completo para preservar todos los datos
-      const presupuestoCompleto = presupuestos.find(p => p.id === presupuestoId);
-      
-      if (!presupuestoCompleto) {
-        throw new Error('Presupuesto no encontrado');
-      }
-      
-      // Preparar los datos completos del pedido
-      const pedidoData = {
-        estado: "Confirmado",
-        presupuesto_id: presupuestoId,
-        numeroPresupuesto: presupuestoCompleto.numero_presupuesto,
-        cliente: {
-          nombre: presupuestoCompleto.cliente_nombre,
-          telefono: presupuestoCompleto.cliente_telefono,
-          email: presupuestoCompleto.cliente_email
-        },
-        productos: presupuestoCompleto.items?.map(item => ({
-          nombre: item.nombre,
-          descripcion: item.descripcion,
-          cantidad: item.cantidad,
-          precioUnitario: item.precio_unitario,
-          subtotal: item.subtotal,
-          espacio: item.espacio, // Incluir el campo espacio en el pedido
-          // Incluir medidas del producto en los detalles del pedido
-          detalles: {
-            ...item.detalles,
-            ancho: item.detalles?.ancho,
-            alto: item.detalles?.alto
-          }
-        })) || [],
-        // Usar el total con descuento aplicado del presupuesto
-        total: presupuestoCompleto.total,
-        subtotal: presupuestoCompleto.subtotal,
-        descuento: presupuestoCompleto.descuento,
-        fecha_pedido: new Date().toISOString()
-      };
-        
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/presupuestos/${presupuestoId}/convertir-a-pedido`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pedidoData)
+        body: JSON.stringify(revision)
       });
-
       if (!response.ok) {
-        throw new Error('Error al convertir el presupuesto a pedido');
+        const resultado = await response.json().catch(() => null);
+        throw new Error(resultado?.message || 'No se pudo confirmar el pedido.');
       }
-
-      // Actualizar el estado local del presupuesto
-      setPresupuestos(prevPresupuestos =>
-        prevPresupuestos.map(p =>
-          p.id === presupuestoId ? { ...p, estado: "Confirmado" } : p
-        )
-      );
-
-      setNotification({
-        message: "¡Pedido confirmado exitosamente!",
-        variant: "success"
-      });
-
-    } catch (error) {
-      console.error('Error:', error);
-      setNotification({
-        message: "Hubo un error al confirmar el pedido",
-        variant: "error"
-      });
+      setPresupuestos(prev => prev.map(p => p.id === presupuestoId ? { ...p, estado: 'Confirmado' } : p));
+      setPresupuestoToConfirm(null);
+      setNotification({ message: 'Pedido confirmado exitosamente', variant: 'success' });
     } finally {
       setIsUpdating(false);
       setConvertingPresupuestoId(null);
@@ -1382,7 +1247,16 @@ const formatearDetallesProducto = (item: Item) => {
           />
         )}
 
-        {/* Modal de confirmación para eliminar presupuesto */}
+        {presupuestoToConfirm && <RevisionPedido
+          originales={presupuestoToConfirm.presupuesto_json.productos}
+          cliente={presupuestoToConfirm.cliente_nombre}
+          numero={String(presupuestoToConfirm.numero_presupuesto)}
+          presupuesto={Number(presupuestoToConfirm.total)}
+          ocupado={convertingPresupuestoId !== null}
+          cerrar={() => setPresupuestoToConfirm(null)}
+          confirmar={datos => handleConvertirAPedido(presupuestoToConfirm.id, datos)}
+        />}
+
         <Modal isOpen={isDeleteModalOpen} onClose={handleCloseDeleteModal} backdrop="opaque">
           <ModalContent>
             <ModalHeader>Confirmar eliminación</ModalHeader>
