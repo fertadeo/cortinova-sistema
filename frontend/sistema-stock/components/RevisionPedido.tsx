@@ -23,6 +23,7 @@ const centavos = (s: string) => /^\d+([.,]\d{1,2})?$/.test(s)
 const campo = 'block w-full rounded-lg border bg-transparent p-2 disabled:opacity-50';
 
 export default function RevisionPedido({ originales, cliente, numero, presupuesto, ocupado, cerrar, confirmar }: Props) {
+  const [editando, setEditando] = useState(false);
   const [lineas, setLineas] = useState(() => originales.map(p => ({
     incluir: true, cantidad: String(p.cantidad), detalle: p.detalles?.detalle ?? p.detalle ?? ''
   })));
@@ -63,21 +64,38 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
     }
   }
 
-  return <Modal isOpen size="3xl" scrollBehavior="inside" isDismissable={!ocupado}
+  return <Modal isOpen size="3xl" placement="center"
+    classNames={{
+      base: "mx-2 my-2 flex flex-col overflow-hidden",
+      header: "shrink-0 items-center gap-2 px-4 py-2 pr-10",
+      body: "min-h-0 overflow-y-auto overscroll-contain px-4 py-3",
+      footer: "shrink-0 border-t border-default-200 px-3 py-2 gap-2"
+    }} scrollBehavior="inside" isDismissable={!ocupado}
     onClose={() => { if (!ocupado) cerrar(); }}>
-    <ModalContent>
-      <ModalHeader>Revisar pedido · {numero}</ModalHeader>
+    <ModalContent style={{ maxHeight: "calc(100dvh - 2rem)" }}>
+      <ModalHeader>
+        <span className="flex-1 text-base">{editando ? 'Editar pedido' : 'Revisar pedido'}</span>
+        <Button color="primary" variant="flat" size="sm" isDisabled={ocupado}
+          onPress={() => setEditando(v => !v)}>
+          {editando ? 'Ver resumen' : 'Editar pedido'}
+        </Button>
+      </ModalHeader>
       <ModalBody>
+        <p>Presupuesto {numero}</p>
         <p><strong>{cliente}</strong> · Presupuesto original {pesos(totalOriginal)}</p>
         <p>Revisá con el cliente qué productos acepta. Los cambios se guardarán solo en el pedido.</p>
-        <fieldset disabled={ocupado} className="space-y-3 text-sm">
+        <fieldset disabled={ocupado} className="min-w-0 space-y-3 break-words text-sm">
           {originales.map((p, i) => <div key={i} className="rounded-xl border p-3 space-y-2">
-            <label className="flex items-center gap-2 font-semibold">
+            {!editando ? <>
+              <p className="font-semibold">{p.nombre} {p.espacio} {p.opcion}</p>
+              <p>{lineas[i].incluir ? lineas[i].cantidad + ' × ' + pesos(Math.round(p.precioUnitario * 100)) + ' · ' + pesos(importes[i]) : 'Excluido del pedido'}</p>
+              {lineas[i].incluir && lineas[i].detalle && <p>{lineas[i].detalle}</p>}
+            </> : <label className="flex items-center gap-2 font-semibold">
               <input type="checkbox" checked={lineas[i].incluir} onChange={e => actualizar(i, { incluir: e.target.checked })}/>
               {p.nombre} · {p.espacio} {p.opcion}
-            </label>
+            </label>}
             <p>{[p.descripcion, p.detalles?.sistema, p.ancho && p.alto && `${p.ancho} × ${p.alto}`].filter(Boolean).join(' · ')}</p>
-            {lineas[i].incluir && <>
+            {editando && lineas[i].incluir && <>
               <div className="flex flex-wrap items-center gap-3">
                 <label>Cantidad<input className={campo + ' max-w-24'} inputMode="numeric" value={lineas[i].cantidad}
                   onChange={e => actualizar(i, { cantidad: e.target.value })}/></label>
@@ -109,10 +127,10 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
             onChange={e => setAprobado(e.target.checked)}/>El cliente revisó y aprobó estos productos y el importe final.</label>
         </fieldset>
       </ModalBody>
-      <ModalFooter className="flex-wrap">
+      <ModalFooter className="flex-wrap" style={{ maxHeight: "35dvh", overflowY: "auto" }}>
         {(aviso || error) && <p role="alert" className="w-full text-danger">{aviso || error}</p>}
-        <Button isDisabled={ocupado} onPress={cerrar}>Cancelar</Button>
-        <Button color="primary" isLoading={ocupado} isDisabled={!aprobado || !!aviso || ocupado} onPress={guardar}>Confirmar pedido</Button>
+        <Button size="sm" isDisabled={ocupado} onPress={cerrar}>Cancelar</Button>
+        <Button size="sm" color="primary" isLoading={ocupado} isDisabled={!aprobado || !!aviso || ocupado} onPress={guardar}>Confirmar pedido</Button>
       </ModalFooter>
     </ModalContent>
   </Modal>;

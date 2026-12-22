@@ -1,4 +1,5 @@
 "use client"
+import "@/styles/globals.css";
 import { Button, Alert } from '@heroui/react';
 import { useRouter } from 'next/navigation';
 import PresupuestosTable from '@/components/presupuestosTable';
