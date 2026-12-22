@@ -29,7 +29,7 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
     incluir: true, cantidad: String(p.cantidad), detalle: p.detalles?.detalle ?? p.detalle ?? ''
   })));
   const [manual, setManual] = useState<string | null>(null);
-  const medios = useMedios();
+  const { medios } = useMedios();
   const [pagos, setPagos] = useState<{valor:string; metodo:string}[]>([]);
   const [aprobado, setAprobado] = useState(false);
   const [error, setError] = useState('');

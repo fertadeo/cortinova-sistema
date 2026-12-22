@@ -128,8 +128,23 @@ export const SideBar = () => {
     router.push("/");
   };
 
-  const isActive = (href: string, exact = false) =>
-    exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  const navHrefs = mainNav.flatMap((item) =>
+    item.subitems?.length ? item.subitems.map((sub) => sub.href) : [item.href],
+  );
+
+  const isActive = (href: string, exact = false) => {
+    if (exact) return pathname === href;
+    if (pathname === href) return true;
+    if (!pathname.startsWith(`${href}/`)) return false;
+    // No marcar el padre si otra ruta del menú es más específica
+    // (p. ej. /pedidos no debe quedar activo en /pedidos/cuentas).
+    return !navHrefs.some(
+      (other) =>
+        other !== href &&
+        (other === pathname || pathname.startsWith(`${other}/`)) &&
+        other.startsWith(`${href}/`),
+    );
+  };
 
   const isParentActive = (item: NavItem) => {
     if (item.subitems?.length) {
