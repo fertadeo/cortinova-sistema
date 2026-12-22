@@ -455,7 +455,7 @@ const DetalleModal = ({ actualizarPago, isOpen, onClose, pedido, onMarcarComoLis
               <p>Total · {pesos(pedido.total)}</p>
               {pedido.pedido_json.pagos ? <>
                 {pedido.pedido_json.pagos.map((pago, i) => (
-                  <p key={i}>{pago.tipo || 'Entrega'} {i + 1} · {new Date(pago.fecha).toLocaleString('es-AR')} · {pesos(pago.importe)} · {pago.metodo || 'Sin registrar'} {pago.anulacion && ' · ANULADO'}</p>
+                  <p key={i}>{pago.tipo || 'Entrega'} {i + 1} · {new Date(pago.fecha).toLocaleString('es-AR', {timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23'})} · {pesos(pago.importe)} · {pago.metodo || 'Sin registrar'} {pago.anulacion && ' · ANULADO'}</p>
                 ))}
                 <p>Pagado · {pesos(pedido.pedido_json.pagado ?? 0)}</p>
                 <p className="font-semibold">Saldo pendiente · {pesos(pedido.pedido_json.saldo ?? pedido.total)}</p>
