@@ -1,6 +1,7 @@
 // PresupuestosTable.tsx - Updated price formatting
 'use client';
 
+import { cabecerasCaja } from '@/lib/caja';
 import RevisionPedido from './RevisionPedido';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -1032,7 +1033,7 @@ const formatearDetallesProducto = (item: Item) => {
       setIsUpdating(true);
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/presupuestos/${presupuestoId}/convertir-a-pedido`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: cabecerasCaja(),
         body: JSON.stringify(revision)
       });
       if (!response.ok) {

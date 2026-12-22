@@ -1,5 +1,6 @@
 "use client"
 import "@/styles/globals.css"
+import { cabecerasCaja, estadoFinanciero, useMedios } from '@/lib/caja';
 import { useEffect, useState } from 'react';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell, Chip, Input, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button, Tooltip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/react";
 import { PedidoEstado, estadoColors } from "@/types/pedido";
@@ -17,7 +18,7 @@ interface Pedido {
   presupuesto_id: number;
   pedido_json: {
     numeroPresupuesto: string;
-    pagos?: { importe: number; fecha: string; tipo?: string }[];
+    pagos?: { importe: number; fecha: string; tipo?: string; metodo?: string; anulacion?: string }[];
     pagado?: number;
     saldo?: number;
     productos: Array<{
@@ -164,10 +165,12 @@ function CobrarPedido({ pedido, actualizar }: {
   const [verificado, setVerificado] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState('');
+  const medios = useMedios();
+  const [metodo,setMetodo] = useState('');
   const anterior = pedido.pedido_json.pagos == null;
   const saldo = Math.round(Number(pedido.pedido_json.saldo ?? pedido.total) * 100);
   const importe = /^\d+([.,]\d{1,2})?$/.test(valor) ? Math.round(Number(valor.replace(',', '.')) * 100) : 0;
-  const valido = importe > 0 && importe <= saldo && (!anterior || verificado);
+  const valido = !!medios && (!medios.length || !!metodo) && importe > 0 && importe <= saldo && (!anterior || verificado);
 
   async function registrar() {
     if (guardando || !valido) return;
@@ -175,8 +178,8 @@ function CobrarPedido({ pedido, actualizar }: {
     setMensaje('');
     try {
       const respuesta = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/pedidos/${pedido.id}/pagos`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ importe, saldoEsperado: saldo, sinPagosPrevios: verificado })
+        method: 'POST', headers: cabecerasCaja(),
+        body: JSON.stringify({ metodo, importe, saldoEsperado: saldo, sinPagosPrevios: verificado })
       });
       const datos = await respuesta.json();
       if (datos.pedido_json) {
@@ -200,6 +203,13 @@ function CobrarPedido({ pedido, actualizar }: {
         Verifiqué que no hay otros pagos pendientes de registrar para este pedido anterior.
       </label>}
       <div className="flex flex-wrap items-end gap-2">
+        {!medios && <p>Verificando medios de pago. Si persiste, reabrí el pedido.</p>}
+        {!!medios?.length && <label>Medio de pago
+          <select disabled={guardando} className="block rounded-lg bg-content1 border p-2" value={metodo}
+            onChange={e=>setMetodo(e.target.value)}>
+            <option value="">Seleccionar</option>
+            {medios.map(m=><option key={m}>{m}</option>)}
+          </select></label>}
         <label>Importe del pago ($)
           <input className="block rounded-lg border bg-transparent p-2" inputMode="decimal"
             placeholder="0,00" value={valor} disabled={guardando}
@@ -445,11 +455,12 @@ const DetalleModal = ({ actualizarPago, isOpen, onClose, pedido, onMarcarComoLis
               <p>Total · {pesos(pedido.total)}</p>
               {pedido.pedido_json.pagos ? <>
                 {pedido.pedido_json.pagos.map((pago, i) => (
-                  <p key={i}>{pago.tipo || 'Entrega'} {i + 1} · {new Date(pago.fecha).toLocaleString('es-AR')} · {pesos(pago.importe)}</p>
+                  <p key={i}>{pago.tipo || 'Entrega'} {i + 1} · {new Date(pago.fecha).toLocaleString('es-AR')} · {pesos(pago.importe)} · {pago.metodo || 'Sin registrar'} {pago.anulacion && ' · ANULADO'}</p>
                 ))}
                 <p>Pagado · {pesos(pedido.pedido_json.pagado ?? 0)}</p>
                 <p className="font-semibold">Saldo pendiente · {pesos(pedido.pedido_json.saldo ?? pedido.total)}</p>
               </> : <p>Sin información de pagos.</p>}
+              <a className="block text-primary underline" href={'/pedidos/cuentas?pedido='+pedido.id}>Comprobantes y anulaciones</a>
               <CobrarPedido pedido={pedido} actualizar={actualizarPago} />
             </section>
 
@@ -834,6 +845,12 @@ export default function PedidosPage() {
         const data = await response.json();
         const pedidosData = data.data || [];
         setPedidos(pedidosData);
+        const id = Number(new URLSearchParams(window.location.search).get('pedido'));
+        const detalle = pedidosData.find((p: Pedido) => p.id === id);
+        if (detalle) {
+          setSelectedPedidoDetalle(detalle);
+          setIsDetalleModalOpen(true);
+        }
       } catch (error) {
         console.error("Error fetching pedidos:", error);
       } finally {
@@ -987,6 +1004,7 @@ export default function PedidosPage() {
       )}
              <div className="flex items-center justify-between mb-6">
          <h1 className="text-2xl font-bold">Pedidos</h1>
+         <a href="/pedidos/cuentas" className="text-primary underline">Cuentas corrientes</a>
          {(pedidosAtrasados > 0 || pedidosNuevos > 0) && (
            <div className="flex items-center space-x-4">
              {pedidosAtrasados > 0 && (
@@ -1083,7 +1101,8 @@ export default function PedidosPage() {
               <TableCell>
                 {pedido.pedido_json.numeroPresupuesto}
                 {pedido.pedido_json.saldo != null && <p className="text-xs">
-                  {pedido.pedido_json.saldo === 0 ? 'Pagado' : 'Saldo ' + pesos(pedido.pedido_json.saldo)}
+                  {estadoFinanciero(pedido.pedido_json.saldo,pedido.pedido_json.pagado ?? 0)}
+                  {pedido.pedido_json.saldo > 0 && ' · Saldo ' + pesos(pedido.pedido_json.saldo)}
                 </p>}
               </TableCell>
               <TableCell>

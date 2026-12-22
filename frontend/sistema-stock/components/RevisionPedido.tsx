@@ -1,3 +1,4 @@
+import { useMedios } from '@/lib/caja';
 import { useState } from 'react';
 import { Button, Modal, ModalBody, ModalContent, ModalFooter, ModalHeader } from '@heroui/react';
 
@@ -28,7 +29,8 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
     incluir: true, cantidad: String(p.cantidad), detalle: p.detalles?.detalle ?? p.detalle ?? ''
   })));
   const [manual, setManual] = useState<string | null>(null);
-  const [pagos, setPagos] = useState<string[]>([]);
+  const medios = useMedios();
+  const [pagos, setPagos] = useState<{valor:string; metodo:string}[]>([]);
   const [aprobado, setAprobado] = useState(false);
   const [error, setError] = useState('');
   const totalOriginal = Math.round(presupuesto * 100);
@@ -39,12 +41,14 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
   const sugerido = base ? Math.round(subtotal * (base - totalOriginal) / base) : 0;
   const descuento = manual === null ? sugerido : centavos(manual);
   const total = subtotal - descuento;
-  const entregas = pagos.map(centavos);
+  const entregas = pagos.map(p => centavos(p.valor));
   const pagado = entregas.reduce((s, n) => s + n, 0);
   const aviso = !lineas.some(l => l.incluir) ? 'Seleccioná al menos un producto.'
     : !Number.isSafeInteger(subtotal) || subtotal > 9999999999 ? 'Revisá las cantidades y los precios.'
     : !Number.isSafeInteger(total) || total < 0 ? 'Revisá el descuento.'
     : entregas.some(n => !Number.isSafeInteger(n) || n <= 0) ? 'Ingresá una entrega positiva con hasta dos decimales o quitala.'
+    : pagos.length && !medios ? 'No se pudieron verificar los medios de pago. Reabrí el formulario.'
+    : medios?.length && pagos.some(p => !p.metodo) ? 'Seleccioná un medio para cada entrega.'
     : pagado > total ? 'Las entregas superan el total.' : '';
 
   function actualizar(i: number, cambios: Partial<typeof lineas[number]>) {
@@ -57,7 +61,7 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
     if (aviso || !aprobado || ocupado) return;
     setError('');
     try {
-      await confirmar({ originales, totalOriginal, aprobado, descuento, total, entregas,
+      await confirmar({ originales, totalOriginal, aprobado, descuento, total, entregas, metodos: pagos.map(p => p.metodo),
         lineas: lineas.map(l => l.incluir ? { cantidad: Number(l.cantidad), detalle: l.detalle } : null) });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo confirmar el pedido.');
@@ -112,12 +116,18 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
               onChange={e => { setManual(e.target.value); setAprobado(false); }}/>
           </label>
           {manual !== null && <Button size="sm" onPress={() => { setManual(null); setAprobado(false); }}>Usar descuento proporcional</Button>}
-          {pagos.map((p, i) => <div key={i} className="flex items-end gap-2">
-            <label>Entrega {i + 1} ($)<input className={campo} inputMode="decimal" value={p}
-              onChange={e => { setPagos(pagos.map((v,j) => j === i ? e.target.value : v)); setAprobado(false); }}/></label>
+          {pagos.map((p, i) => <div key={i} className="flex flex-wrap items-end gap-2">
+            <label>Entrega {i + 1} ($)<input className={campo} inputMode="decimal" value={p.valor}
+              onChange={e => { setPagos(pagos.map((v,j) => j === i ? {...v,valor:e.target.value} : v)); setAprobado(false); }}/></label>
+            {!!medios?.length && <label>Medio de pago
+              <select className="block rounded-lg border p-2 bg-content1" value={p.metodo}
+                onChange={e => { setPagos(pagos.map((v,j) => j === i ? {...v,metodo:e.target.value} : v)); setAprobado(false); }}>
+                <option value="">Seleccionar</option>
+                {medios.map(m => <option key={m}>{m}</option>)}
+              </select></label>}
             <Button onPress={() => { setPagos(pagos.filter((_,j) => j !== i)); setAprobado(false); }}>Quitar</Button>
           </div>)}
-          <Button variant="flat" color="primary" onPress={() => { setPagos([...pagos, '']); setAprobado(false); }}>+ Agregar entrega</Button>
+          <Button variant="flat" color="primary" onPress={() => { setPagos([...pagos, {valor:'',metodo:''}]); setAprobado(false); }}>+ Agregar entrega</Button>
           <div className="rounded-xl bg-default-100 p-4 space-y-1">
             <p>Total del pedido · {pesos(total)}</p>
             <p>Pagado · {pesos(pagado)}</p>

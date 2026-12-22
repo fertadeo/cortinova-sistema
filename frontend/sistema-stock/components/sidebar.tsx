@@ -82,6 +82,7 @@ const mainNav: NavItem[] = [
   },
   { href: "/medidas", label: "Medidas", icon: icons.medidas },
   { href: "/pedidos", label: "Pedidos", icon: icons.pedidos },
+  { href: "/pedidos/cuentas", label: "Cuentas corrientes", icon: icons.pedidos },
   { href: "/reglas-de-negocio", label: "Reglas de negocio", icon: icons.reglas, badge: "NUEVO" },
 ];
 
