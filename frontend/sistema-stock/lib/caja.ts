@@ -63,3 +63,11 @@ export function estadoFinanciero(saldo: number | null | undefined, pagado: numbe
   if (saldo === 0) return 'Pagado';
   return pagado > 0 ? 'Pago parcial' : 'Sin pagar';
 }
+
+export function saldoCobrable(pedido: { saldo: number | null; total: number }) {
+  return pedido.saldo === null ? pedido.total : pedido.saldo;
+}
+
+export function pedidoCobrable(pedido: { estado: string; saldo: number | null; total: number }) {
+  return pedido.estado !== 'Cancelado' && saldoCobrable(pedido) > 0;
+}

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Button, Chip, Input, Tooltip } from '@heroui/react';
 import { evaluateSession } from '@/lib/session';
-import { apiCaja, cabecerasCaja, estadoFinanciero } from '@/lib/caja';
+import { apiCaja, cabecerasCaja, estadoFinanciero, pedidoCobrable } from '@/lib/caja';
+import RegistrarPagoCliente from '@/components/RegistrarPagoCliente';
 
 type Pedido = {
   id: number;
@@ -247,6 +248,7 @@ export default function Cuentas() {
   const [ocupado, setOcupado] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [abiertos, setAbiertos] = useState<Record<number, boolean>>({});
+  const [cobro, setCobro] = useState<{ clienteid: number; pedidoId?: number } | null>(null);
 
   async function cargar() {
     setError('');
@@ -678,37 +680,49 @@ export default function Cuentas() {
               key={c.clienteid}
               className="overflow-hidden rounded-2xl border border-default-200 bg-white shadow-sm transition hover:border-teal-200 dark:bg-dark-card"
             >
-              <button
-                type="button"
-                onClick={() => toggleCliente(c.clienteid)}
-                className="flex w-full items-center gap-3 px-4 py-4 text-left"
-                aria-expanded={abierto}
-              >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-bold text-teal-700">
-                  {iniciales(c.nombre)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-semibold text-gray-900 dark:text-dark-text">{c.nombre}</span>
-                  <span className="mt-1 flex flex-wrap gap-1.5">
-                    {c.deuda > 0 ? (
-                      <Chip size="sm" color="danger" variant="flat" className="tabular-nums">
-                        Debe {dinero(c.deuda)}
-                      </Chip>
-                    ) : (
-                      <Chip size="sm" color="success" variant="flat">Al día</Chip>
-                    )}
-                    {c.pendientes > 0 && (
-                      <Chip size="sm" color="warning" variant="flat">
-                        {c.pendientes} sin verificar
-                      </Chip>
-                    )}
-                    <Chip size="sm" variant="flat" startContent={<IconList />}>
-                      {c.pedidos.length} pedido{c.pedidos.length === 1 ? '' : 's'}
-                    </Chip>
+              <div className="flex flex-wrap items-center gap-2 px-4 py-4">
+                <button
+                  type="button"
+                  onClick={() => toggleCliente(c.clienteid)}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                  aria-expanded={abierto}
+                >
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-bold text-teal-700">
+                    {iniciales(c.nombre)}
                   </span>
-                </span>
-                <IconChevronDown className={`h-5 w-5 shrink-0 text-gray-400 transition ${abierto ? 'rotate-180' : ''}`} />
-              </button>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-base font-semibold text-gray-900 dark:text-dark-text">{c.nombre}</span>
+                    <span className="mt-1 flex flex-wrap gap-1.5">
+                      {c.deuda > 0 ? (
+                        <Chip size="sm" color="danger" variant="flat" className="tabular-nums">
+                          Debe {dinero(c.deuda)}
+                        </Chip>
+                      ) : c.pendientes === 0 ? (
+                        <Chip size="sm" color="success" variant="flat">Al día</Chip>
+                      ) : null}
+                      {c.pendientes > 0 && (
+                        <Chip size="sm" color="warning" variant="flat">
+                          {c.pendientes} sin verificar
+                        </Chip>
+                      )}
+                      <Chip size="sm" variant="flat" startContent={<IconList />}>
+                        {c.pedidos.length} pedido{c.pedidos.length === 1 ? '' : 's'}
+                      </Chip>
+                    </span>
+                  </span>
+                  <IconChevronDown className={`h-5 w-5 shrink-0 text-gray-400 transition ${abierto ? 'rotate-180' : ''}`} />
+                </button>
+                {c.pedidos.some(pedidoCobrable) && (
+                  <Button
+                    color="primary"
+                    size="sm"
+                    className="shrink-0"
+                    onPress={() => setCobro({ clienteid: c.clienteid })}
+                  >
+                    Registrar pago
+                  </Button>
+                )}
+              </div>
 
               {abierto && (
                 <div className="space-y-3 border-t border-default-100 bg-gray-50/70 px-4 py-4 dark:bg-dark-bg/40">
@@ -735,15 +749,26 @@ export default function Cuentas() {
                                 </Chip>
                               </div>
                             </div>
-                            <Button
-                              as={Link}
-                              href={'/pedidos?pedido=' + p.id}
-                              color="primary"
-                              size="sm"
-                              startContent={<IconDoc />}
-                            >
-                              Ver pedido y registrar pago
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                              {pedidoCobrable(p) && (
+                                <Button
+                                  color="primary"
+                                  size="sm"
+                                  onPress={() => setCobro({ clienteid: c.clienteid, pedidoId: p.id })}
+                                >
+                                  Registrar pago
+                                </Button>
+                              )}
+                              <Button
+                                as={Link}
+                                href={'/pedidos?pedido=' + p.id}
+                                variant="flat"
+                                size="sm"
+                                startContent={<IconDoc />}
+                              >
+                                Ver pedido
+                              </Button>
+                            </div>
                           </div>
 
                           {verificado ? (
@@ -779,7 +804,7 @@ export default function Cuentas() {
                               <p className="font-medium">Este pedido todavía no tiene el saldo verificado.</p>
                               <p className="mt-1 text-amber-900/80">
                                 Es un pedido anterior al registro de pagos: no figura cuánto se cobró ni cuánto falta.
-                                Abrilo, confirmá si hubo pagos previos y registralos para que entre en la deuda.
+                                Tocá Registrar pago, confirmá si hubo cobros previos y anotá lo que entregó.
                               </p>
                               <p className="mt-2 text-xs tabular-nums text-amber-900/70">Total del pedido · {dinero(p.total)}</p>
                             </div>
@@ -872,6 +897,25 @@ export default function Cuentas() {
           );
         })}
       </div>
+
+      {cobro && (() => {
+        const cuenta = todas.find((c) => c.clienteid === cobro.clienteid);
+        if (!cuenta) return null;
+        return (
+          <RegistrarPagoCliente
+            abierto
+            cliente={cuenta.nombre}
+            pedidos={cuenta.pedidos}
+            pedidoInicial={cobro.pedidoId}
+            onClose={() => setCobro(null)}
+            onRegistrado={async (mensaje) => {
+              setAviso(mensaje);
+              setAbiertos((prev) => ({ ...prev, [cobro.clienteid]: true }));
+              await cargar();
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }
