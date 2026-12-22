@@ -102,10 +102,10 @@ export default function RegistrarPagoCliente({
         setMensaje(datos.message || 'No se pudo registrar el pago.');
         return;
       }
-      onRegistrado(`Pago de ${dinero(importe)} registrado a nombre de ${cliente}.`);
+      onRegistrado(`Listo. Se registró el pago de ${dinero(importe)} de ${cliente}.`);
       onClose();
     } catch {
-      setMensaje('No se recibió la confirmación. Actualizá la página y revisá el historial antes de volver a cobrar.');
+      setMensaje('No se recibió la confirmación. Actualizá la página y revisá los pagos antes de volver a cobrar.');
     } finally {
       setGuardando(false);
     }
@@ -115,40 +115,40 @@ export default function RegistrarPagoCliente({
     <Modal
       isOpen={abierto}
       onClose={onClose}
-      size="lg"
+      size="2xl"
       placement="center"
       scrollBehavior="inside"
       classNames={{ wrapper: 'z-[70]', backdrop: 'z-[70]', base: 'z-[70]' }}
     >
       <ModalContent>
-        <ModalHeader className="flex flex-col items-start gap-1">
-          <span className="text-lg font-semibold">Registrar pago</span>
-          <span className="text-sm font-normal text-gray-500">A nombre de {cliente}</span>
+        <ModalHeader className="flex flex-col items-start gap-1 pb-2">
+          <span className="text-2xl font-bold text-gray-900">Registrar pago de {cliente}</span>
         </ModalHeader>
-        <ModalBody className="gap-4">
+        <ModalBody className="gap-5 text-base text-gray-900">
           {!cobrables.length && (
-            <p className="text-sm text-gray-600">Este cliente no tiene pedidos pendientes de cobro.</p>
+            <p className="text-lg">Este cliente no tiene nada para cobrar.</p>
           )}
 
           {cobrables.length > 1 && (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-gray-700">¿A qué pedido corresponde?</p>
+            <div className="space-y-3">
+              <p className="text-lg font-semibold">¿Qué pedido está pagando?</p>
               <div className="space-y-2">
                 {cobrables.map((p) => (
                   <button
                     key={p.id}
                     type="button"
                     onClick={() => elegirPedido(p.id)}
-                    className={`w-full rounded-xl border px-3 py-3 text-left transition ${
+                    className={`w-full rounded-xl border-2 px-4 py-4 text-left ${
                       pedidoId === p.id
-                        ? 'border-teal-500 bg-teal-50'
-                        : 'border-default-200 bg-white hover:border-teal-200'
+                        ? 'border-teal-700 bg-teal-50'
+                        : 'border-gray-300 bg-white'
                     }`}
                   >
-                    <span className="block text-sm font-semibold">Pedido #{p.id} · {p.numero}</span>
-                    <span className="mt-1 block text-xs text-gray-500">
-                      {p.saldo === null ? 'Saldo sin verificar · total ' : 'Saldo pendiente · '}
-                      {dinero(saldoCobrable(p))}
+                    <span className="block text-lg font-bold">Pedido #{p.id}</span>
+                    <span className="mt-1 block text-base text-gray-800">
+                      {p.saldo === null
+                        ? `Pedido anterior · total ${dinero(saldoCobrable(p))}`
+                        : `Falta pagar ${dinero(saldoCobrable(p))}`}
                     </span>
                   </button>
                 ))}
@@ -158,51 +158,50 @@ export default function RegistrarPagoCliente({
 
           {pedido && (
             <>
-              <div className="rounded-2xl bg-gray-50 p-4">
-                <p className="text-xs uppercase tracking-wide text-gray-500">
-                  {anterior ? 'Total del pedido' : 'Saldo pendiente'}
+              <div className="rounded-xl border-2 border-gray-200 bg-gray-50 p-4">
+                <p className="text-base font-semibold text-gray-800">
+                  {anterior ? 'Total del pedido' : 'Falta pagar'}
                 </p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900">{dinero(saldo)}</p>
-                <p className="mt-1 text-xs text-gray-500">Pedido #{pedido.id} · {pedido.numero}</p>
+                <p className="mt-1 text-3xl font-bold tabular-nums text-gray-900">{dinero(saldo)}</p>
+                <p className="mt-1 text-base text-gray-800">Pedido #{pedido.id}</p>
               </div>
 
               {anterior && (
-                <label className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                <label className="flex items-start gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-4 text-base text-gray-900">
                   <input
                     type="checkbox"
-                    className="mt-1"
+                    className="mt-1 h-5 w-5"
                     checked={verificado}
                     disabled={guardando}
                     onChange={(e) => setVerificado(e.target.checked)}
                   />
                   <span>
-                    Confirmé que no hay otros pagos de este pedido anterior pendientes de registrar.
-                    Recién ahí se puede anotar el cobro.
+                    Este es un pedido anterior. Confirmá que ya revisaste si hubo pagos antes de anotar este cobro.
                   </span>
                 </label>
               )}
 
               <div>
-                <p className="mb-2 text-sm font-medium text-gray-700">¿Cómo pagó?</p>
-                {!medios && !errorMedios && <p className="text-sm text-gray-500">Cargando medios de pago…</p>}
+                <p className="mb-3 text-lg font-semibold">¿Cómo pagó?</p>
+                {!medios && !errorMedios && <p className="text-base text-gray-800">Cargando formas de pago…</p>}
                 {errorMedios && (
-                  <p className="text-sm text-gray-600">
-                    No se pudieron cargar los medios de pago.{' '}
-                    <button type="button" className="text-teal-700 underline" onClick={reintentar}>
-                      Reintentar
-                    </button>
-                  </p>
+                  <div className="space-y-2">
+                    <p className="text-base text-gray-900">No se pudieron cargar las formas de pago.</p>
+                    <Button size="lg" variant="bordered" onPress={reintentar}>Reintentar</Button>
+                  </div>
                 )}
                 {!!medios?.length && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid gap-2 sm:grid-cols-3">
                     {medios.map((m) => (
                       <button
                         key={m}
                         type="button"
                         disabled={guardando}
                         onClick={() => setMetodo(m)}
-                        className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-                          metodo === m ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                        className={`min-h-14 rounded-xl border-2 px-4 py-3 text-lg font-semibold ${
+                          metodo === m
+                            ? 'border-teal-700 bg-teal-700 text-white'
+                            : 'border-gray-300 bg-white text-gray-900'
                         }`}
                       >
                         {m}
@@ -212,10 +211,10 @@ export default function RegistrarPagoCliente({
                 )}
               </div>
 
-              <label className="block text-sm font-medium text-gray-700">
-                ¿Cuánto entrega?
+              <label className="block text-lg font-semibold text-gray-900">
+                ¿Cuánto pagó?
                 <input
-                  className="mt-2 w-full rounded-xl border border-default-300 bg-white px-3 py-3 text-lg tabular-nums"
+                  className="mt-2 w-full rounded-xl border-2 border-gray-300 bg-white px-4 py-4 text-2xl tabular-nums text-gray-900"
                   inputMode="decimal"
                   placeholder="0,00"
                   value={valor}
@@ -226,40 +225,48 @@ export default function RegistrarPagoCliente({
                   }}
                 />
               </label>
-              <Button
-                variant="flat"
-                isDisabled={guardando}
-                onPress={() => {
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={() => {
                   setValor(textoDesdeCentavos(saldo));
                   setMensaje('');
                 }}
+                className="min-h-12 rounded-xl border-2 border-gray-300 bg-white px-4 py-3 text-base font-semibold text-gray-900"
               >
-                Cobrar el saldo completo
-              </Button>
+                Poner el total que falta
+              </button>
               {valor && (
-                <p className="text-sm text-gray-600">
+                <p className="text-base text-gray-900">
                   {importe <= 0
-                    ? 'Ingresá un importe positivo con hasta dos decimales.'
+                    ? 'Escribí un importe mayor a cero.'
                     : importe > saldo
-                      ? 'El pago supera el saldo pendiente.'
-                      : `Después de este pago quedarían ${dinero(saldo - importe)}.`}
+                      ? 'Ese importe es mayor a lo que falta pagar.'
+                      : `Después de este pago faltarían ${dinero(saldo - importe)}.`}
                 </p>
               )}
             </>
           )}
 
           {mensaje && (
-            <p role="status" className="text-sm text-rose-600">
+            <p role="status" className="text-base font-semibold text-red-700">
               {mensaje}
             </p>
           )}
         </ModalBody>
-        <ModalFooter>
-          <Button variant="flat" onPress={onClose} isDisabled={guardando}>
+        <ModalFooter className="gap-3">
+          <Button size="lg" variant="bordered" className="min-h-12 text-base font-semibold" onPress={onClose} isDisabled={guardando}>
             Cancelar
           </Button>
-          <Button color="primary" isLoading={guardando} isDisabled={!valido || guardando} onPress={registrar}>
-            Confirmar pago{importe > 0 ? ` de ${dinero(importe)}` : ''}
+          <Button
+            size="lg"
+            color="primary"
+            className="min-h-12 bg-teal-700 text-base font-semibold"
+            isLoading={guardando}
+            isDisabled={!valido || guardando}
+            onPress={registrar}
+          >
+            Confirmar pago
           </Button>
         </ModalFooter>
       </ModalContent>
