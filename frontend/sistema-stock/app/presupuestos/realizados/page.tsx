@@ -1,16 +1,11 @@
 "use client"
-import { useState } from 'react';
 import { Button, Alert } from '@heroui/react';
 import { useRouter } from 'next/navigation';
 import PresupuestosTable from '@/components/presupuestosTable';
 
 export default function PresupuestosRealizadosPage() {
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true);
 
-  const handleDataLoaded = () => {
-    setIsLoading(false);
-  };
 
   const handleCrearNuevo = () => {
     router.push('/presupuestos');
@@ -71,7 +66,7 @@ export default function PresupuestosRealizadosPage() {
           <h2 className="mb-4 text-lg font-medium text-gray-900 dark:text-dark-text">
             Listado de Presupuestos
           </h2>
-          <PresupuestosTable onDataLoaded={handleDataLoaded} />
+          <PresupuestosTable />
         </div>
       </div>
     </div>

@@ -2,7 +2,7 @@
 'use client';
 
 import RevisionPedido from './RevisionPedido';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Table,
   TableHeader,
@@ -88,11 +88,16 @@ interface Item {
   };
 }
 
-interface PresupuestosTableProps {
-  onDataLoaded?: () => void;
-}
+export default function PresupuestosTable() {
+  const [totalCount, setTotalCount] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const historialAnterior = useRef<Presupuesto[] | null>(null);
 
-export default function PresupuestosTable({ onDataLoaded }: PresupuestosTableProps) {
+  function recargar() {
+    historialAnterior.current = null;
+    setRevision(n => n + 1);
+  }
+
   const router = useRouter();
   const [presupuestos, setPresupuestos] = useState<Presupuesto[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -141,74 +146,48 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
   const [convertingPresupuestoId, setConvertingPresupuestoId] = useState<number | null>(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    let activo = true;
+    const timeout = setTimeout(() => controller.abort(), 30000);
     const fetchData = async () => {
       try {
         setLoading(true);
-        setError(null); // Limpiar errores previos
-        
-        // Validar que la URL de la API esté configurada
+        setError(null);
         const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-        if (!apiUrl || apiUrl === 'http://' || apiUrl === 'https://') {
-          throw new Error('La URL de la API no está configurada correctamente. Por favor, revise el archivo .env.production');
-        }
-        
-        // Fetch con timeout de 10 segundos
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        
-        let presupuestosResponse;
-        let pedidosResponse;
-        
-        try {
-          [presupuestosResponse, pedidosResponse] = await Promise.all([
-            fetch(`${apiUrl}/presupuestos?include=clientes,producto`, { signal: controller.signal }),
-            fetch(`${apiUrl}/pedidos`, { signal: controller.signal })
-          ]);
-
-          clearTimeout(timeoutId);
-
-          if (!presupuestosResponse.ok || (!pedidosResponse.ok && pedidosResponse.status !== 404)) {
-            throw new Error(`Error al cargar los datos: ${presupuestosResponse.status} / ${pedidosResponse.status}`);
+        const offset = (page - 1) * rowsPerPage;
+        let lista = historialAnterior.current;
+        let cantidad = lista?.length ?? 0;
+        if (!lista) {
+          // La API anterior ignora pageSize. Su limit recorta artículos, no presupuestos.
+          const response = await fetch(`${apiUrl}/presupuestos?pageSize=${rowsPerPage}&offset=${offset}`,
+            { signal: controller.signal });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const resultado = await response.json();
+          if (!activo) return;
+          const datos: Presupuesto[] = resultado.data ?? resultado;
+          if (!Array.isArray(datos)) throw new Error('Respuesta de presupuestos inválida');
+          lista = datos;
+          if (Number.isSafeInteger(resultado.totalCount)) {
+            cantidad = resultado.totalCount;
+          } else {
+            const respuesta = await fetch(`${apiUrl}/pedidos`, { signal: controller.signal });
+            if (!respuesta.ok && respuesta.status !== 404) throw new Error('Error al consultar pedidos');
+            const pedidos = respuesta.ok ? await respuesta.json() : [];
+            if (!activo) return;
+            const ids = new Set((pedidos.data ?? pedidos).map((p: { presupuesto_id: number }) => p.presupuesto_id));
+            lista = datos.map(p => ids.has(p.id) ? { ...p, estado: 'Confirmado' as const } : p);
+            historialAnterior.current = lista;
+            cantidad = lista.length;
           }
-        } catch (fetchError: any) {
-          clearTimeout(timeoutId);
-          if (fetchError.name === 'AbortError') {
-            throw new Error('La solicitud tardó demasiado tiempo. Verifique la conexión con el servidor.');
-          }
-          throw fetchError;
         }
-
-        const presupuestosData = await presupuestosResponse.json();
-        const pedidosData = pedidosResponse.status === 404 ? [] : await pedidosResponse.json();
-
-        // Asegurarnos de acceder a la propiedad data si existe
-        const presupuestos = presupuestosData.data || presupuestosData;
-        const pedidos = pedidosData.data || pedidosData;
-        
-        // Log para depuración: verificar si los presupuestos tienen fecha_ultima_modificacion
-        console.log('🔍 Presupuestos recibidos de la API:', presupuestos.map((p: any) => ({
-          id: p.id,
-          numero: p.numero_presupuesto,
-          fecha_ultima_modificacion: p.fecha_ultima_modificacion || 'No tiene',
-          tieneFechaModificacion: !!p.fecha_ultima_modificacion
-        })));
-        
-        // Verificar que los datos sean arrays
-        if (!Array.isArray(presupuestos)) {
-          console.warn('Los presupuestos no son un array:', presupuestos);
-          setPresupuestos([]);
-          onDataLoaded?.();
+        setTotalCount(cantidad);
+        const ultima = Math.max(1, Math.ceil(cantidad / rowsPerPage));
+        if (page > ultima) {
+          setPage(ultima);
           return;
         }
-        
-        // Verificar que pedidos sea un array antes de usar map
-        const presupuestosConfirmados = new Set(
-          Array.isArray(pedidos) 
-            ? pedidos.map((pedido: any) => pedido.presupuesto_id)
-            : []
-        );
-
-                          const presupuestosActualizados = presupuestos.map(
+        const visibles = historialAnterior.current ? lista.slice(offset, offset + rowsPerPage) : lista;
+        const presupuestosActualizados = visibles.map(
            (presupuesto: Presupuesto) => {
              
              
@@ -242,7 +221,6 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
                  // IMPORTANTE: Buscar fecha_ultima_modificacion dentro de presupuesto_json también
                  if (!fechaUltimaModificacion && presupuestoJson.fecha_ultima_modificacion) {
                    fechaUltimaModificacion = presupuestoJson.fecha_ultima_modificacion;
-                   console.log('✅ Fecha de última modificación encontrada en presupuesto_json:', fechaUltimaModificacion);
                  }
                  
                  // Usar los valores ya calculados del JSON (con redondeo aplicado)
@@ -250,17 +228,6 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
                  descuentoCalculado = presupuestoJson.descuento || presupuesto.descuento;
                  totalCalculado = presupuestoJson.total || presupuesto.total;
                  
-                 console.log('🔍 [DEBUG] Valores extraídos del JSON:', {
-                   esEstimativo,
-                   shouldRound,
-                   applyDiscount,
-                   subtotalDB: presupuesto.subtotal,
-                   subtotalJSON: presupuestoJson.subtotal,
-                   descuentoDB: presupuesto.descuento,
-                   descuentoJSON: presupuestoJson.descuento,
-                   totalDB: presupuesto.total,
-                   totalJSON: presupuestoJson.total
-                 });
                  
                  if (presupuestoJson.productos && Array.isArray(presupuestoJson.productos)) {
                    itemsConEspacio = presupuesto.items.map((item, index) => {
@@ -272,16 +239,7 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
                      const ancho = productoJson?.ancho;
                      const alto = productoJson?.alto;
                      
-                     console.log('🔍 [DEBUG] Item original:', {
-                       nombre: item.nombre,
-                       detalles: item.detalles
-                     });
                      
-                     console.log('🔍 [DEBUG] Producto JSON:', {
-                       nombre: productoJson?.nombre,
-                       ancho: ancho,
-                       alto: alto
-                     });
                      
                      const incluirMotorizacion = Boolean(productoJson?.incluirMotorizacion && (productoJson?.precioMotorizacion || 0) > 0);
                      const precioMotorizacion = incluirMotorizacion ? Number(productoJson?.precioMotorizacion || 0) : 0;
@@ -316,10 +274,6 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
                        } as any
                      };
                      
-                     console.log('🔍 [DEBUG] Item actualizado:', {
-                       nombre: itemActualizado.nombre,
-                       detalles: itemActualizado.detalles
-                     });
                      
                      return itemActualizado;
                    });
@@ -345,7 +299,6 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
             const presupuestoActualizado = {
               ...presupuesto,
               items: itemsConEspacio,
-              estado: presupuestosConfirmados.has(presupuesto.id) ? "Confirmado" : presupuesto.estado,
               esEstimativo: esEstimativo,
               opciones: opciones,
               shouldRound: shouldRound,
@@ -359,35 +312,27 @@ export default function PresupuestosTable({ onDataLoaded }: PresupuestosTablePro
               total: totalCalculado
             };
             
-            // Log para depuración: verificar si se preservó la fecha
-            if (presupuestoActualizado.fecha_ultima_modificacion) {
-              console.log('✅ Fecha de última modificación preservada para presupuesto:', presupuestoActualizado.id, presupuestoActualizado.fecha_ultima_modificacion);
-            } else {
-              console.log('❌ No se encontró fecha de modificación para presupuesto:', presupuestoActualizado.id, 'Valores originales:', {
-                fecha_ultima_modificacion: presupuesto.fecha_ultima_modificacion,
-                updated_at: (presupuesto as any).updated_at,
-                tienePresupuestoJson: !!presupuesto.presupuesto_json,
-                todosLosCampos: Object.keys(presupuesto)
-              });
-            }
-            
             return presupuestoActualizado;
           }
         );
 
         setPresupuestos(presupuestosActualizados);
-        onDataLoaded?.();
-      } catch (error: any) {
-        console.error('Error loading data:', error);
-        const errorMessage = error?.message || 'Error desconocido al cargar los datos';
-        setError(`Error al cargar los presupuestos: ${errorMessage}`);
+      } catch (error) {
+        if (activo) setError(controller.signal.aborted ? 'La consulta tardó demasiado.' :
+          error instanceof Error ? error.message : 'Error al cargar presupuestos.');
       } finally {
-        setLoading(false);
+        clearTimeout(timeout);
+        if (activo) setLoading(false);
       }
     };
 
     fetchData();
-  }, [onDataLoaded]);
+    return () => {
+      activo = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [page, revision]);
 
   // Función para formatear el número de presupuesto
   const formatearNumeroPresupuesto = (numero: string) => {
@@ -734,11 +679,7 @@ const formatearDetallesProducto = (item: Item) => {
         throw new Error('Error al eliminar el presupuesto');
       }
 
-      // Actualizar la lista de presupuestos removiendo el eliminado
-      setPresupuestos(prevPresupuestos => 
-        prevPresupuestos.filter(p => p.id !== presupuestoToDelete.id)
-      );
-
+      recargar();
       setNotification({
         message: "Presupuesto eliminado exitosamente",
         variant: "success"
@@ -807,34 +748,8 @@ const formatearDetallesProducto = (item: Item) => {
         throw new Error('Error al duplicar el presupuesto');
       }
 
-      // Actualizar la lista de presupuestos
-      const [presupuestosResponse, pedidosResponse] = await Promise.all([
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/presupuestos?include=clientes,producto`),
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/pedidos`)
-      ]);
-
-      if (!presupuestosResponse.ok || (!pedidosResponse.ok && pedidosResponse.status !== 404)) {
-        throw new Error('Error al actualizar los datos');
-      }
-
-      const presupuestosData = await presupuestosResponse.json();
-      const pedidosData = pedidosResponse.status === 404 ? [] : await pedidosResponse.json();
-
-      const pedidos = pedidosData.data || pedidosData;
-      const presupuestosConfirmados = new Set(
-        Array.isArray(pedidos) 
-          ? pedidos.map((pedido: any) => pedido.presupuesto_id)
-          : []
-      );
-
-      const presupuestosActualizados = (presupuestosData.data || presupuestosData).map(
-        (presupuesto: Presupuesto) => ({
-          ...presupuesto,
-          estado: presupuestosConfirmados.has(presupuesto.id) ? "Confirmado" : presupuesto.estado
-        })
-      );
-
-      setPresupuestos(presupuestosActualizados);
+      setPage(1);
+      recargar();
       setNotification({
         message: "Presupuesto duplicado exitosamente",
         variant: "success"
@@ -1125,6 +1040,10 @@ const formatearDetallesProducto = (item: Item) => {
         throw new Error(resultado?.message || 'No se pudo confirmar el pedido.');
       }
       setPresupuestos(prev => prev.map(p => p.id === presupuestoId ? { ...p, estado: 'Confirmado' } : p));
+      if (historialAnterior.current) {
+        historialAnterior.current = historialAnterior.current.map(p =>
+          p.id === presupuestoId ? { ...p, estado: 'Confirmado' } : p);
+      }
       setPresupuestoToConfirm(null);
       setNotification({ message: 'Pedido confirmado exitosamente', variant: 'success' });
     } finally {
@@ -1133,8 +1052,8 @@ const formatearDetallesProducto = (item: Item) => {
     }
   };
 
-  const pages = Math.ceil(presupuestos.length / rowsPerPage);
-  const items = presupuestos.slice((page - 1) * rowsPerPage, page * rowsPerPage);
+  const pages = Math.ceil(totalCount / rowsPerPage);
+  const items = presupuestos;
 
   if (loading) {
     return <div className="flex justify-center p-4">Cargando presupuestos...</div>;
@@ -1143,7 +1062,7 @@ const formatearDetallesProducto = (item: Item) => {
   if (error) {
     return (
       <div className="p-4 text-red-700 bg-red-100 rounded-lg">
-        {error}
+        {error} <Button size="sm" onPress={recargar}>Reintentar</Button>
       </div>
     );
   }

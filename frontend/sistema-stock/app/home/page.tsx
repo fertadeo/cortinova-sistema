@@ -5,7 +5,7 @@ import PresupuestosTable from '@/components/presupuestosTable';
 import NotificationCenter from '@/components/NotificationCenter';
 import SettingsModal from '@/components/SettingsModal';
 import { ThemeSwitch } from '@/components/theme-switch';
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Alert, Button, Avatar } from '@heroui/react';
 import { useProfile } from '@/hooks/useProfile';
 import { useAvatarContext } from '@/contexts/AvatarContext';
@@ -20,7 +20,6 @@ export default function Home() {
     },
   };
 
-  const [isLoading, setIsLoading] = useState(true);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   
   // Usar el hook useProfile para obtener datos del perfil
@@ -28,9 +27,6 @@ export default function Home() {
   // Contexto para actualización del avatar
   const { avatarUpdateTrigger } = useAvatarContext();
 
-  const handleDataLoaded = () => {
-    setIsLoading(false);
-  };
 
   const handleSettingsOpen = () => {
     setIsSettingsOpen(true);
@@ -172,7 +168,7 @@ export default function Home() {
         <div className="p-6 px-4 py-6 mt-6 w-full bg-white dark:bg-dark-card rounded-lg shadow">
           <h2 className="mb-4 text-lg font-medium text-center text-gray-900 dark:text-dark-text"> Seguimiento de Presupuestos </h2>
      
-                     <PresupuestosTable onDataLoaded={handleDataLoaded}  />
+                     <PresupuestosTable />
          </div>
        </div>
 
