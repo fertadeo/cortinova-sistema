@@ -1,7 +1,8 @@
 "use client"
 import "@/styles/globals.css"
 import { cabecerasCaja, estadoFinanciero, useMedios } from '@/lib/caja';
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell, Chip, Input, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button, Tooltip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/react";
 import { PedidoEstado, estadoColors } from "@/types/pedido";
 import { jsPDF } from "jspdf";
@@ -56,7 +57,8 @@ const ProduccionModal = ({ isOpen, onClose, pedido, onConfirm }: ProduccionModal
       isOpen={isOpen} 
       onClose={onClose} 
       size="full"
-      className="md:!max-w-2xl z-[30] max-h-screen"
+      className="md:!max-w-2xl max-h-screen"
+      classNames={{ wrapper: "z-[70]", backdrop: "z-[70]", base: "z-[70]" }}
     >
       <ModalContent className="max-h-screen">
         <ModalHeader className="text-lg md:text-xl">Llevar pedido a producción</ModalHeader>
@@ -165,7 +167,7 @@ function CobrarPedido({ pedido, actualizar }: {
   const [verificado, setVerificado] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState('');
-  const medios = useMedios();
+  const { medios, errorMedios, reintentar } = useMedios();
   const [metodo,setMetodo] = useState('');
   const anterior = pedido.pedido_json.pagos == null;
   const saldo = Math.round(Number(pedido.pedido_json.saldo ?? pedido.total) * 100);
@@ -203,7 +205,8 @@ function CobrarPedido({ pedido, actualizar }: {
         Verifiqué que no hay otros pagos pendientes de registrar para este pedido anterior.
       </label>}
       <div className="flex flex-wrap items-end gap-2">
-        {!medios && <p>Verificando medios de pago. Si persiste, reabrí el pedido.</p>}
+        {!medios && !errorMedios && <p>Cargando medios de pago…</p>}
+        {errorMedios && <p>No se pudieron cargar los medios de pago. <button type="button" className="text-primary underline" onClick={reintentar}>Reintentar</button></p>}
         {!!medios?.length && <label>Medio de pago
           <select disabled={guardando} className="block rounded-lg bg-content1 border p-2" value={metodo}
             onChange={e=>setMetodo(e.target.value)}>
@@ -426,7 +429,9 @@ const DetalleModal = ({ actualizarPago, isOpen, onClose, pedido, onMarcarComoLis
       isOpen={isOpen} 
       onClose={onClose} 
       size="full"
-      className="md:!max-w-3xl z-[30] max-h-screen"
+      scrollBehavior="inside"
+      className="md:!max-w-3xl max-h-screen"
+      classNames={{ wrapper: "z-[70]", backdrop: "z-[70]", base: "z-[70]" }}
     >
               <ModalContent className="max-h-screen">
           <ModalHeader className="text-lg md:text-xl">Detalles del Pedido</ModalHeader>
@@ -825,7 +830,10 @@ const SearchIcon = () => (
   </svg>
 );
 
-export default function PedidosPage() {
+function PedidosPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const pedidoQuery = Number(searchParams.get('pedido')) || 0;
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [loading, setLoading] = useState(true);
   const [filterValue, setFilterValue] = useState("");
@@ -845,12 +853,6 @@ export default function PedidosPage() {
         const data = await response.json();
         const pedidosData = data.data || [];
         setPedidos(pedidosData);
-        const id = Number(new URLSearchParams(window.location.search).get('pedido'));
-        const detalle = pedidosData.find((p: Pedido) => p.id === id);
-        if (detalle) {
-          setSelectedPedidoDetalle(detalle);
-          setIsDetalleModalOpen(true);
-        }
       } catch (error) {
         console.error("Error fetching pedidos:", error);
       } finally {
@@ -860,6 +862,21 @@ export default function PedidosPage() {
 
     fetchPedidos();
   }, []);
+
+  useEffect(() => {
+    if (!pedidoQuery || !pedidos.length) return;
+    const detalle = pedidos.find((p) => p.id === pedidoQuery);
+    if (detalle) {
+      setSelectedPedidoDetalle(detalle);
+      setIsDetalleModalOpen(true);
+    }
+  }, [pedidoQuery, pedidos]);
+
+  const cerrarDetalle = () => {
+    setIsDetalleModalOpen(false);
+    setSelectedPedidoDetalle(null);
+    if (pedidoQuery) router.replace('/pedidos');
+  };
 
   // Calcular pedidos atrasados y nuevos
   const pedidosAtrasados = pedidos.filter(pedido => {
@@ -949,8 +966,7 @@ export default function PedidosPage() {
             : p
         ));
         
-        setIsDetalleModalOpen(false);
-        setSelectedPedidoDetalle(null);
+        cerrarDetalle();
       }
     } catch (error) {
       console.error('Error:', error);
@@ -982,8 +998,7 @@ export default function PedidosPage() {
             : p
         ));
         
-        setIsDetalleModalOpen(false);
-        setSelectedPedidoDetalle(null);
+        cerrarDetalle();
       }
     } catch (error) {
       console.error('Error:', error);
@@ -1263,13 +1278,10 @@ export default function PedidosPage() {
           onConfirm={handleLlevarAProduccion}
         />
       )}
-      {selectedPedidoDetalle && (
+      {selectedPedidoDetalle && isDetalleModalOpen && (
         <DetalleModal
           isOpen={isDetalleModalOpen}
-          onClose={() => {
-            setIsDetalleModalOpen(false);
-            setSelectedPedidoDetalle(null);
-          }}
+          onClose={cerrarDetalle}
           pedido={selectedPedidoDetalle}
           actualizarPago={datos => {
             const aplicar = (p: Pedido) => p.id === selectedPedidoDetalle.id
@@ -1282,5 +1294,13 @@ export default function PedidosPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function PedidosRoute() {
+  return (
+    <Suspense fallback={<div>Cargando...</div>}>
+      <PedidosPage />
+    </Suspense>
   );
 }
