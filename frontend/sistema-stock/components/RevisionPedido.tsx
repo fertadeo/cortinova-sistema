@@ -83,7 +83,7 @@ export default function RevisionPedido({ originales, cliente, numero, presupuest
       <ModalBody>
         <p>Presupuesto {numero}</p>
         <p><strong>{cliente}</strong> · Presupuesto original {pesos(totalOriginal)}</p>
-        <p>Revisá con el cliente qué productos acepta. Los cambios se guardarán solo en el pedido.</p>
+        <p>Usá «Editar pedido» para quitar productos, ajustar cantidades o agregar observaciones. El presupuesto original se conserva.</p>
         <fieldset disabled={ocupado} className="min-w-0 space-y-3 break-words text-sm">
           {originales.map((p, i) => <div key={i} className="rounded-xl border p-3 space-y-2">
             {!editando ? <>
