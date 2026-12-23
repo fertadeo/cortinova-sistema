@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { sistemaAdmiteTela2 } from "@/lib/presupuestoItems";
 import {Modal, ModalContent,ModalHeader,ModalBody,ModalFooter,Button,Select,SelectItem,Input,Checkbox, Alert} from "@heroui/react";
 import { RollerForm } from "./utils/abacos/forms/RollerForm";
 import DubaiForm from "./utils/abacos/forms/DubaiForm";
@@ -400,6 +401,9 @@ export default function GenerarPedidoModal({
 
   // Estado para controlar cuándo se pueden precargar los campos después del sistema
   const [sistemaCargado, setSistemaCargado] = useState(false);
+  // Sistema con el que se abrió la edición. Si el usuario cambia de sistema,
+  // no hay que volver a precargar los datos del ítem original.
+  const [sistemaInicialEdicion, setSistemaInicialEdicion] = useState("");
 
   // Agregar nuevos estados para el buscador de telas
   const [searchTela, setSearchTela] = useState("");
@@ -606,12 +610,14 @@ export default function GenerarPedidoModal({
       // Si se encontró un sistema, establecerlo
       if (sistemaParaSeleccionar) {
         setSelectedSistema(sistemaParaSeleccionar);
+        setSistemaInicialEdicion(sistemaParaSeleccionar);
       } else {
         // Si no se encuentra, intentar usar el valor guardado directamente (por si acaso)
         const sistemaFallback = itemToEdit.detalles?.sistema || extraerNombreSistema(itemToEdit.name || '');
         if (sistemaFallback) {
           console.warn('⚠️ Sistema no encontrado en la lista, usando valor guardado:', sistemaFallback);
           setSelectedSistema(sistemaFallback);
+          setSistemaInicialEdicion(sistemaFallback);
         }
       }
       // No continuar aquí, esperar a que sistemaCargado sea true
@@ -827,6 +833,7 @@ export default function GenerarPedidoModal({
     // NO resetear precioColocacion aquí - se obtiene del API
     setCantidadTelaManual(null);
     setSistemaCargado(false); // Resetear el flag de sistema cargado
+    setSistemaInicialEdicion("");
   };
 
   // Función para validar si se puede proceder al siguiente paso
@@ -1670,10 +1677,22 @@ export default function GenerarPedidoModal({
     setSoporteIntermedio(false);
     setSoporteDoble(false);
     setSelectedSoporteIntermedio(null);
+    setSoporteDobleProducto(null);
     setSistemaRecomendado("");
     setPedidoJSON("");
     setError("");
     setAplicarRedondeo(false);
+    setSistemaPedidoDetalles(null);
+    setSelectedSegundoCabezal(null);
+    setSearchSegundoCabezal("");
+    setShowSegundosCabezalesList(false);
+    setPrecioTela2(0);
+    setPrecioSegundoCabezal(0);
+    setMultiplicadorTelaLocal(1);
+    setCantidadTelaManual(null);
+    setIncluirMotorizacion(false);
+    setPrecioMotorizacion(0);
+    setAccesoriosAdicionales([]);
     // Puedes agregar aquí cualquier otro estado que deba limpiarse
   };
 
@@ -1782,12 +1801,12 @@ export default function GenerarPedidoModal({
         metrosTotalesTela: metrosTotalesTela,
         cantidadTelaManual: cantidadTelaManual,
         // Información específica para segunda tela tradicional
-        tela2: selectedTela2,
-        multiplicadorTela2: multiplicadorTela2,
-        cantidadTelaManual2: cantidadTelaManual2,
+        tela2: sistemaAdmiteTela2(selectedSistema, soporteDoble) ? selectedTela2 : null,
+        multiplicadorTela2: sistemaAdmiteTela2(selectedSistema, soporteDoble) ? multiplicadorTela2 : null,
+        cantidadTelaManual2: sistemaAdmiteTela2(selectedSistema, soporteDoble) ? cantidadTelaManual2 : null,
         // Información específica para segundo cabezal
-        selectedSegundoCabezal: selectedSegundoCabezal,
-        selectedSegundoCabezalId: selectedSegundoCabezal?.id || null,
+        selectedSegundoCabezal: sistemaAdmiteTela2(selectedSistema, soporteDoble) ? selectedSegundoCabezal : null,
+        selectedSegundoCabezalId: sistemaAdmiteTela2(selectedSistema, soporteDoble) ? (selectedSegundoCabezal?.id || null) : null,
         // Información específica para Dunes
         ...(selectedSistema?.toLowerCase().includes('dunes') && {
           productoDunes: sistemaPedidoDetalles?.producto,
@@ -1873,6 +1892,12 @@ export default function GenerarPedidoModal({
   // Este efecto precarga todos los campos que dependen del sistema y productos filtrados
   useEffect(() => {
     if (sistemaCargado && itemToEdit && isOpen) {
+      // Si el usuario cambió el sistema, no restaurar telas, soportes ni la segunda tela
+      // del ítem original: eso dejaba descripciones como "Brooklyn + Blackout Liso".
+      if (sistemaInicialEdicion && selectedSistema && selectedSistema !== sistemaInicialEdicion) {
+        console.log('ℹ️ Sistema cambiado durante la edición, se omite la precarga del ítem original');
+        return;
+      }
       console.log('🔄 Precargando detalles del sistema:', itemToEdit);
       
       const precargarDetalles = async () => {
@@ -1994,8 +2019,8 @@ export default function GenerarPedidoModal({
             }
           }
           
-          // Precargar segunda tela si existe
-          if (itemToEdit.detalles.tela2) {
+          // Precargar segunda tela si existe y el sistema actual la admite
+          if (itemToEdit.detalles.tela2 && sistemaAdmiteTela2(selectedSistema, Boolean(itemToEdit.detalles.soporteDoble))) {
             if (typeof itemToEdit.detalles.tela2 === 'object') {
               setSelectedTela2(itemToEdit.detalles.tela2);
               setSearchTela2(itemToEdit.detalles.tela2.nombreProducto || itemToEdit.detalles.tela2.nombre || '');
@@ -2301,7 +2326,7 @@ export default function GenerarPedidoModal({
       
       precargarDetalles();
     }
-  }, [sistemaCargado, itemToEdit, isOpen, productosFiltrados, soportesIntermedios, soporteDobleProductoDisponible]);
+  }, [sistemaCargado, itemToEdit, isOpen, productosFiltrados, soportesIntermedios, soporteDobleProductoDisponible, sistemaInicialEdicion, selectedSistema]);
 
   const handleBuscarProducto = async (value: string) => {
     console.log('[DEBUG] handleBuscarProducto called with:', value, selectedSistema);
@@ -2626,6 +2651,9 @@ export default function GenerarPedidoModal({
                           const sistemaSeleccionado = Array.from(keys)[0] as string;
                           setSelectedSistema(sistemaSeleccionado);
                           resetCamposSistema();
+                          if (sistemaInicialEdicion && sistemaSeleccionado !== sistemaInicialEdicion) {
+                            setSistemaCargado(true);
+                          }
                           setSelectedTela(null);
                           setSearchTela("");
                           setShowTelasList(false);

@@ -14,6 +14,14 @@ import { getAreaMinimaM2 } from "../../hooks/useReglasNegocio";
 import type { ReglaNegocio } from "../../types/reglasNegocio";
 import { useDraftAutosave, formatRelativeTime, cleanStaleDrafts, type PresupuestoDraft } from "../../hooks/useDraftAutosave";
 import { DraftRestoreModal } from "./DraftRestoreModal";
+import {
+  construirDescripcionItem,
+  flattenDetalles,
+  leerMensajeErrorApi,
+  sanitizarDetallesItem,
+  sanitizarItemTabla,
+  sistemaAdmiteTela2,
+} from "../../lib/presupuestoItems";
 
 // Renombrar la declaración local
 interface LocalTableItem {
@@ -285,10 +293,13 @@ export const BudgetGenerator = () => {
           // Convertir items del presupuesto a TableItem
           const tableItems: TableItem[] = (presupuesto.items || []).map((item: any, index: number) => {
             const productoJson = presupuestoJson?.productos?.[index] || {};
-            const detallesPersistidos = {
-              ...(item.detalles || {}),
-              ...(productoJson.detalles || {}),
-            } as any;
+            const detallesPersistidos = sanitizarDetallesItem(
+              {
+                ...flattenDetalles(item.detalles || {}),
+                ...flattenDetalles(productoJson.detalles || {}),
+              },
+              productoJson.detalles?.sistema || item.detalles?.sistema || productoJson.sistema || ''
+            );
             
             // Calcular precio unitario base (sin motorización)
             const cantidad = Number(item.cantidad) || 0;
@@ -304,7 +315,7 @@ export const BudgetGenerator = () => {
             const precioUnitarioBase = subtotalTotal - subtotalMotorizacion;
             const precioUnitario = cantidad > 0 ? precioUnitarioBase / cantidad : precioUnitarioBase;
 
-            return {
+            return sanitizarItemTabla({
               id: item.id || Date.now() + index,
               productId: item.producto_id || Date.now() + index,
               name: item.nombre,
@@ -332,8 +343,18 @@ export const BudgetGenerator = () => {
                 soporteDobleProductoId: detallesPersistidos?.soporteDobleProductoId || productoJson.soporteDobleProductoId || detallesPersistidos?.soporteDobleProducto?.id || null,
                 selectedRielBarral: detallesPersistidos?.selectedRielBarral || productoJson.selectedRielBarral || detallesPersistidos?.productoSeleccionado || productoJson.productoSeleccionado || null,
                 selectedRielBarralId: detallesPersistidos?.selectedRielBarralId || productoJson.selectedRielBarralId || detallesPersistidos?.selectedRielBarral?.id || detallesPersistidos?.productoSeleccionado?.id || null,
-                selectedSegundoCabezal: detallesPersistidos?.selectedSegundoCabezal || productoJson.selectedSegundoCabezal || null,
-                selectedSegundoCabezalId: detallesPersistidos?.selectedSegundoCabezalId || productoJson.selectedSegundoCabezalId || detallesPersistidos?.selectedSegundoCabezal?.id || null,
+                selectedSegundoCabezal: sistemaAdmiteTela2(
+                  detallesPersistidos?.sistema || productoJson.sistema || '',
+                  Boolean(detallesPersistidos?.soporteDoble)
+                )
+                  ? (detallesPersistidos?.selectedSegundoCabezal || productoJson.selectedSegundoCabezal || null)
+                  : null,
+                selectedSegundoCabezalId: sistemaAdmiteTela2(
+                  detallesPersistidos?.sistema || productoJson.sistema || '',
+                  Boolean(detallesPersistidos?.soporteDoble)
+                )
+                  ? (detallesPersistidos?.selectedSegundoCabezalId || productoJson.selectedSegundoCabezalId || detallesPersistidos?.selectedSegundoCabezal?.id || null)
+                  : null,
                 accesorios: detallesPersistidos?.accesorios || [],
                 accesoriosAdicionales: detallesPersistidos?.accesoriosAdicionales || [],
                 ancho: productoJson.ancho || detallesPersistidos?.ancho,
@@ -348,16 +369,31 @@ export const BudgetGenerator = () => {
                 // Si no, intentar desde item.detalles
                 // Si tampoco, usar null (se buscará por nombre más tarde)
                 tela: productoJson.tela || detallesPersistidos?.tela || null,
-                // También restaurar segunda tela si existe
-                tela2: productoJson.tela2 || detallesPersistidos?.tela2 || null,
+                // También restaurar segunda tela si existe y el sistema actual la admite
+                tela2: sistemaAdmiteTela2(
+                  detallesPersistidos?.sistema || productoJson.sistema || '',
+                  Boolean(detallesPersistidos?.soporteDoble)
+                )
+                  ? (productoJson.tela2 || detallesPersistidos?.tela2 || null)
+                  : null,
                 multiplicadorTela: productoJson.multiplicadorTela || detallesPersistidos?.multiplicadorTela || null,
-                multiplicadorTela2: productoJson.multiplicadorTela2 || detallesPersistidos?.multiplicadorTela2 || null,
+                multiplicadorTela2: sistemaAdmiteTela2(
+                  detallesPersistidos?.sistema || productoJson.sistema || '',
+                  Boolean(detallesPersistidos?.soporteDoble)
+                )
+                  ? (productoJson.multiplicadorTela2 || detallesPersistidos?.multiplicadorTela2 || null)
+                  : null,
                 cantidadTelaManual: productoJson.cantidadTelaManual || detallesPersistidos?.cantidadTelaManual || null,
-                cantidadTelaManual2: productoJson.cantidadTelaManual2 || detallesPersistidos?.cantidadTelaManual2 || null,
+                cantidadTelaManual2: sistemaAdmiteTela2(
+                  detallesPersistidos?.sistema || productoJson.sistema || '',
+                  Boolean(detallesPersistidos?.soporteDoble)
+                )
+                  ? (productoJson.cantidadTelaManual2 || detallesPersistidos?.cantidadTelaManual2 || null)
+                  : null,
                 itemsManuales: productoJson.itemsManuales || detallesPersistidos?.itemsManuales || [],
                 esManual: Boolean(productoJson.esManual || detallesPersistidos?.esManual)
               } as any
-            };
+            });
           });
 
           setTableData(tableItems);
@@ -500,7 +536,7 @@ export const BudgetGenerator = () => {
     if (draftToRestore.selectedClient) {
       setSelectedClient(draftToRestore.selectedClient);
     }
-    setTableData(draftToRestore.tableData);
+    setTableData((draftToRestore.tableData || []).map((item) => sanitizarItemTabla(item)));
     setEsEstimativo(draftToRestore.esEstimativo);
     setApplyDiscount(draftToRestore.applyDiscount);
     setDiscountValue(draftToRestore.discountValue);
@@ -617,35 +653,22 @@ export const BudgetGenerator = () => {
       precioUnitarioCalculado: precioUnitarioCalculado
     });
     // Crear el objeto del item actualizado
+    const detallesPedido = sanitizarDetallesItem(
+      {
+        ...(pedido.detalles || {}),
+        sistema: pedido.sistema || pedido.detalles?.sistema || "",
+        tela: pedido.detalles?.tela || pedido.tela || null,
+      },
+      pedido.sistema
+    );
+
     const itemActualizado = {
       name: `Cortina ${pedido.sistema}`,
-      description: (() => {
-        const itemsManualesNombres = (pedido.detalles?.itemsManuales || [])
-          .map((item: { nombre?: string }) => item?.nombre)
-          .filter(Boolean) as string[];
-        const withManualItems = (base: string) =>
-          itemsManualesNombres.length > 0
-            ? [base, ...itemsManualesNombres].filter(Boolean).join(' + ')
-            : base;
-
-        // Lógica específica para Dunes
-        if (pedido.sistema?.toLowerCase().includes('dunes')) {
-          const productoDunes = pedido.detalles?.productoDunes;
-          const telaDunes = pedido.detalles?.telaDunes;
-          if (productoDunes && telaDunes) {
-            return withManualItems(`${productoDunes.nombreProducto} + ${telaDunes.nombreProducto}`);
-          }
-        }
-        // Para otros sistemas, incluir información de segunda tela si existe
-        const telaPrincipal = pedido.detalles?.tela?.nombreProducto || pedido.tela?.nombreProducto || '';
-        const telaSecundaria = pedido.detalles?.tela2?.nombreProducto || '';
-        
-        if (telaSecundaria) {
-          return withManualItems(`${telaPrincipal} + ${telaSecundaria}`);
-        }
-
-        return withManualItems(telaPrincipal);
-      })(),
+      description: construirDescripcionItem({
+        sistema: pedido.sistema,
+        detalles: detallesPedido,
+        tela: pedido.tela,
+      }),
       quantity: cantidadDelPedido,
       price: precioUnitarioCalculado,
       total: precioTotalDelModal,
@@ -653,7 +676,7 @@ export const BudgetGenerator = () => {
       esManual: false,
       detalles: {
         // Preservar todos los campos que lleguen desde el modal (formularios específicos)
-        ...(pedido.detalles || {}),
+        ...detallesPedido,
         sistema: pedido.sistema || "",
         sistemaId: pedido.sistemaId || pedido.detalles?.sistemaId || null, // IMPORTANTE: ID del sistema para identificación precisa
         detalle: pedido.detalles?.detalle || "",
@@ -682,13 +705,13 @@ export const BudgetGenerator = () => {
         multiplicadorTela: pedido.detalles?.multiplicadorTela || null,
         metrosTotalesTela: pedido.detalles?.metrosTotalesTela || null,
         // Información específica para segunda tela
-        tela2: pedido.detalles?.tela2 || null,
-        multiplicadorTela2: pedido.detalles?.multiplicadorTela2 || null,
-        cantidadTelaManual2: pedido.detalles?.cantidadTelaManual2 || null,
+        tela2: detallesPedido.tela2 || null,
+        multiplicadorTela2: detallesPedido.multiplicadorTela2 || null,
+        cantidadTelaManual2: detallesPedido.cantidadTelaManual2 || null,
         cantidadTelaManual: pedido.detalles?.cantidadTelaManual || null,
         // Información específica para segundo cabezal
-        selectedSegundoCabezal: pedido.detalles?.selectedSegundoCabezal || null,
-        selectedSegundoCabezalId: pedido.detalles?.selectedSegundoCabezalId || pedido.detalles?.selectedSegundoCabezal?.id || null,
+        selectedSegundoCabezal: detallesPedido.selectedSegundoCabezal || null,
+        selectedSegundoCabezalId: detallesPedido.selectedSegundoCabezalId || detallesPedido.selectedSegundoCabezal?.id || null,
         // Información específica para Dunes
         ...(pedido.sistema?.toLowerCase().includes('dunes') && {
           productoDunes: pedido.detalles?.productoDunes,
@@ -859,65 +882,67 @@ export const BudgetGenerator = () => {
         descuento: discount,
         total: finalTotal,
         productos: tableData.map(item => {
-          console.log('Item detalles antes de enviar:', item.detalles);
-          console.log('Item espacio:', item.espacio);
+          const itemLimpio = sanitizarItemTabla(item);
+          const detallesLimpios = sanitizarDetallesItem(itemLimpio.detalles, itemLimpio.detalles?.sistema);
+          console.log('Item detalles antes de enviar:', detallesLimpios);
+          console.log('Item espacio:', itemLimpio.espacio);
           
-          const cantidad = Number(item.quantity);
-          const precioUnitario = Number(item.price);
-          const precioMotorizacionUnitario = item.detalles?.incluirMotorizacion 
-            ? (item.detalles.precioMotorizacion || 0) 
+          const cantidad = Number(itemLimpio.quantity);
+          const precioUnitario = Number(itemLimpio.price);
+          const precioMotorizacionUnitario = detallesLimpios?.incluirMotorizacion 
+            ? (detallesLimpios.precioMotorizacion || 0) 
             : 0;
           const subtotalTotal = precioUnitario * cantidad;
           
           return {
-            id: item.productId || Date.now(),
-            nombre: item.name,
-            descripcion: item.description,
+            id: itemLimpio.productId || Date.now(),
+            nombre: itemLimpio.name,
+            descripcion: itemLimpio.description,
             cantidad: cantidad,
             precioUnitario: precioUnitario,
             subtotal: subtotalTotal,
-            espacio: item.espacio,
-            esManual: Boolean(item.esManual || item.detalles?.esManual),
-            itemsManuales: (item.detalles as any)?.itemsManuales || [],
-            incluirMotorizacion: item.detalles?.incluirMotorizacion || false,
+            espacio: itemLimpio.espacio,
+            esManual: Boolean(itemLimpio.esManual || detallesLimpios?.esManual),
+            itemsManuales: detallesLimpios?.itemsManuales || [],
+            incluirMotorizacion: detallesLimpios?.incluirMotorizacion || false,
             precioMotorizacion: precioMotorizacionUnitario,
             // Usamos cast a any porque la propiedad 'tela' no está definida en el tipo base de detalles
-            tipoTela: item.detalles?.tipoTela || (item.detalles as any)?.tela?.nombreProducto || '',
+            tipoTela: detallesLimpios?.tipoTela || detallesLimpios?.tela?.nombreProducto || '',
             // Cast a any porque 'sistemaId' no existe en el tipo base de detalles pero sí en tiempo de ejecución
-            sistemaId: (item.detalles as any)?.sistemaId || null, // IMPORTANTE: ID del sistema para identificación precisa
-            tipoApertura: item.detalles?.tipoApertura || '',
-            colorSistema: item.detalles?.colorSistema || '',
-            ladoComando: item.detalles?.ladoComando || '',
-            ladoApertura: item.detalles?.ladoApertura || '',
-            detalle: item.detalles?.detalle || '',
-            aplicarRedondeo: (item.detalles as any)?.aplicarRedondeo || false,
-            incluirColocacion: (item.detalles as any)?.incluirColocacion || false,
-            precioColocacion: (item.detalles as any)?.precioColocacion || 0,
+            sistemaId: detallesLimpios?.sistemaId || null, // IMPORTANTE: ID del sistema para identificación precisa
+            tipoApertura: detallesLimpios?.tipoApertura || '',
+            colorSistema: detallesLimpios?.colorSistema || '',
+            ladoComando: detallesLimpios?.ladoComando || '',
+            ladoApertura: detallesLimpios?.ladoApertura || '',
+            detalle: detallesLimpios?.detalle || '',
+            aplicarRedondeo: detallesLimpios?.aplicarRedondeo || false,
+            incluirColocacion: detallesLimpios?.incluirColocacion || false,
+            precioColocacion: detallesLimpios?.precioColocacion || 0,
             // Incluir medidas del producto en el JSON
-            ancho: item.detalles?.ancho,
-            alto: item.detalles?.alto,
+            ancho: detallesLimpios?.ancho,
+            alto: detallesLimpios?.alto,
             // IMPORTANTE: Guardar el objeto completo de la tela con ID, nombre, precio, etc.
-            tela: (item.detalles as any)?.tela || null,
+            tela: detallesLimpios?.tela || null,
             // Información de segunda tela
-            tela2: (item.detalles as any)?.tela2 || null,
-            multiplicadorTela2: (item.detalles as any)?.multiplicadorTela2 || null,
-            cantidadTelaManual2: (item.detalles as any)?.cantidadTelaManual2 || null,
-            cantidadTelaManual: (item.detalles as any)?.cantidadTelaManual || null,
+            tela2: detallesLimpios?.tela2 || null,
+            multiplicadorTela2: detallesLimpios?.multiplicadorTela2 || null,
+            cantidadTelaManual2: detallesLimpios?.cantidadTelaManual2 || null,
+            cantidadTelaManual: detallesLimpios?.cantidadTelaManual || null,
             // Información específica para segundo cabezal
-            selectedSegundoCabezal: (item.detalles as any)?.selectedSegundoCabezal || null,
-            selectedSegundoCabezalId: (item.detalles as any)?.selectedSegundoCabezalId || (item.detalles as any)?.selectedSegundoCabezal?.id || null,
+            selectedSegundoCabezal: detallesLimpios?.selectedSegundoCabezal || null,
+            selectedSegundoCabezalId: detallesLimpios?.selectedSegundoCabezalId || detallesLimpios?.selectedSegundoCabezal?.id || null,
             // IMPORTANTE: Guardar objetos completos y IDs de productos de soportes
             // Si hay producto de soporte guardado, el booleano debe ser true
-            soporteIntermedio: Boolean((item.detalles as any)?.soporteIntermedioTipo) || Boolean((item.detalles as any)?.soporteIntermedioId) || (item.detalles as any)?.soporteIntermedio || false,
-            soporteIntermedioTipo: (item.detalles as any)?.soporteIntermedioTipo || null,
-            soporteIntermedioId: (item.detalles as any)?.soporteIntermedioId || (item.detalles as any)?.soporteIntermedioTipo?.id || null,
-            soporteDoble: Boolean((item.detalles as any)?.soporteDobleProducto) || Boolean((item.detalles as any)?.soporteDobleProductoId) || (item.detalles as any)?.soporteDoble || false,
-            soporteDobleProducto: (item.detalles as any)?.soporteDobleProducto || null,
-            soporteDobleProductoId: (item.detalles as any)?.soporteDobleProductoId || (item.detalles as any)?.soporteDobleProducto?.id || null,
-            selectedRielBarral: (item.detalles as any)?.selectedRielBarral || (item.detalles as any)?.productoSeleccionado || null,
-            selectedRielBarralId: (item.detalles as any)?.selectedRielBarralId || (item.detalles as any)?.selectedRielBarral?.id || (item.detalles as any)?.productoSeleccionado?.id || null,
+            soporteIntermedio: Boolean(detallesLimpios?.soporteIntermedioTipo) || Boolean(detallesLimpios?.soporteIntermedioId) || detallesLimpios?.soporteIntermedio || false,
+            soporteIntermedioTipo: detallesLimpios?.soporteIntermedioTipo || null,
+            soporteIntermedioId: detallesLimpios?.soporteIntermedioId || detallesLimpios?.soporteIntermedioTipo?.id || null,
+            soporteDoble: Boolean(detallesLimpios?.soporteDobleProducto) || Boolean(detallesLimpios?.soporteDobleProductoId) || detallesLimpios?.soporteDoble || false,
+            soporteDobleProducto: detallesLimpios?.soporteDobleProducto || null,
+            soporteDobleProductoId: detallesLimpios?.soporteDobleProductoId || detallesLimpios?.soporteDobleProducto?.id || null,
+            selectedRielBarral: detallesLimpios?.selectedRielBarral || detallesLimpios?.productoSeleccionado || null,
+            selectedRielBarralId: detallesLimpios?.selectedRielBarralId || detallesLimpios?.selectedRielBarral?.id || detallesLimpios?.productoSeleccionado?.id || null,
             // Snapshot completo para garantizar persistencia al re-editar
-            detalles: (item.detalles as any) || {}
+            detalles: detallesLimpios || {}
           };
         })
       };
@@ -992,9 +1017,17 @@ export const BudgetGenerator = () => {
       });
 
       if (!response.ok) {
-        const errorData = await response.text();
-        console.error('Error response:', errorData);
-        throw new Error(presupuestoId ? 'Error al actualizar el presupuesto' : 'Error al guardar el presupuesto');
+        const detalleError = await leerMensajeErrorApi(response);
+        console.error('Error al guardar presupuesto:', {
+          status: response.status,
+          statusText: response.statusText,
+          method,
+          url,
+          presupuestoId: effectivePresupuestoId,
+          detalle: detalleError,
+        });
+        const accion = effectivePresupuestoId ? 'actualizar' : 'guardar';
+        throw new Error(`No se pudo ${accion} el presupuesto. ${detalleError}`);
       }
 
       const presupuestoGuardado = await response.json();
@@ -1019,37 +1052,39 @@ export const BudgetGenerator = () => {
         shouldRound: Boolean(shouldRound),
         applyDiscount: Boolean(applyDiscount),
         productos: tableData.map(item => {
-          const cantidad = Number(item.quantity);
-          const precioUnitario = Number(item.price);
-          const precioMotorizacionUnitario = item.detalles?.incluirMotorizacion 
-            ? (item.detalles.precioMotorizacion || 0) 
+          const itemLimpio = sanitizarItemTabla(item);
+          const detallesLimpios = sanitizarDetallesItem(itemLimpio.detalles, itemLimpio.detalles?.sistema);
+          const cantidad = Number(itemLimpio.quantity);
+          const precioUnitario = Number(itemLimpio.price);
+          const precioMotorizacionUnitario = detallesLimpios?.incluirMotorizacion 
+            ? (detallesLimpios.precioMotorizacion || 0) 
             : 0;
           const subtotalTotal = precioUnitario * cantidad;
           
           return {
-            nombre: item.name,
-            descripcion: item.description,
-            tipoTela: item.detalles?.tipoTela || '',
+            nombre: itemLimpio.name,
+            descripcion: itemLimpio.description,
+            tipoTela: detallesLimpios?.tipoTela || '',
             precioUnitario: precioUnitario,
             cantidad: cantidad,
             subtotal: subtotalTotal,
-            espacio: item.espacio,
-            esManual: Boolean(item.esManual || item.detalles?.esManual),
-            itemsManuales: (item.detalles as any)?.itemsManuales || [],
-            incluirMotorizacion: item.detalles?.incluirMotorizacion || false,
+            espacio: itemLimpio.espacio,
+            esManual: Boolean(itemLimpio.esManual || detallesLimpios?.esManual),
+            itemsManuales: detallesLimpios?.itemsManuales || [],
+            incluirMotorizacion: detallesLimpios?.incluirMotorizacion || false,
             precioMotorizacion: precioMotorizacionUnitario,
-            tipoApertura: item.detalles?.tipoApertura || '',
-            colorSistema: item.detalles?.colorSistema || '',
-            ladoComando: item.detalles?.ladoComando || '',
-            ladoApertura: item.detalles?.ladoApertura || '',
-            detalle: item.detalles?.detalle || '',
+            tipoApertura: detallesLimpios?.tipoApertura || '',
+            colorSistema: detallesLimpios?.colorSistema || '',
+            ladoComando: detallesLimpios?.ladoComando || '',
+            ladoApertura: detallesLimpios?.ladoApertura || '',
+            detalle: detallesLimpios?.detalle || '',
             // Medidas del producto
-            ancho: item.detalles?.ancho || undefined,
-            alto: item.detalles?.alto || undefined,
+            ancho: detallesLimpios?.ancho || undefined,
+            alto: detallesLimpios?.alto || undefined,
             // Información de segunda tela
-            tela2: (item.detalles as any)?.tela2 || null,
-            multiplicadorTela2: (item.detalles as any)?.multiplicadorTela2 || null,
-            cantidadTelaManual2: (item.detalles as any)?.cantidadTelaManual2 || null
+            tela2: detallesLimpios?.tela2 || null,
+            multiplicadorTela2: detallesLimpios?.multiplicadorTela2 || null,
+            cantidadTelaManual2: detallesLimpios?.cantidadTelaManual2 || null
           };
         }),
         subtotal: subtotal,
@@ -1071,7 +1106,7 @@ export const BudgetGenerator = () => {
       
     } catch (error) {
       console.error('❌ Error al emitir presupuesto:', error);
-      const errorMsg = error instanceof Error ? error.message : (effectivePresupuestoId ? 'Error al actualizar el presupuesto' : 'Error al emitir el presupuesto');
+      const errorMsg = error instanceof Error ? error.message : (effectivePresupuestoId ? 'No se pudo actualizar el presupuesto' : 'No se pudo emitir el presupuesto');
       mostrarErrorToast(errorMsg);
       setSubmitStatus('error');
       setIsSubmitted(true);
