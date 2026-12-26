@@ -1,7 +1,5 @@
-export const SESSION_MAX_AGE_SECONDS = 86400;
+export const SESSION_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 export const SESSION_EXPIRES_AT_KEY = "sessionExpiresAt";
-export const SESSION_EXPIRED_MESSAGE =
-  "Tu sesión dura 24 horas. Se cerró porque se cumplió el tiempo. Volvé a ingresar para continuar.";
 
 const TOKEN_KEY = "token";
 
@@ -22,13 +20,27 @@ function readTokenCookie(): string | null {
   return value || null;
 }
 
-export type SessionStatus = "valid" | "expired" | "anonymous";
+export type SessionStatus = "valid" | "anonymous";
+
+function rememberSession(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+  localStorage.setItem(
+    SESSION_EXPIRES_AT_KEY,
+    String(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
+  );
+  writeTokenCookie(token, SESSION_MAX_AGE_SECONDS);
+}
 
 export function persistSession(token: string): void {
-  const expiresAt = Date.now() + SESSION_MAX_AGE_SECONDS * 1000;
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(SESSION_EXPIRES_AT_KEY, String(expiresAt));
-  writeTokenCookie(token, SESSION_MAX_AGE_SECONDS);
+  rememberSession(token);
+}
+
+/** Extiende la cookie al máximo en cada carga si todavía hay token guardado. */
+export function renewSession(): boolean {
+  const token = localStorage.getItem(TOKEN_KEY) || readTokenCookie();
+  if (!token) return false;
+  rememberSession(token);
+  return true;
 }
 
 export function clearSession(): void {
@@ -38,34 +50,6 @@ export function clearSession(): void {
   document.cookie = "token=; Path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC";
 }
 
-/**
- * Sesión vigente: restaura la cookie con el tiempo que falta y deja entrar.
- * Tiempo cumplido: borra la cookie y el token, y conserva la marca de
- * vencimiento para que el aviso siga visible si se recarga el login.
- */
 export function evaluateSession(): SessionStatus {
-  const rawExpiry = localStorage.getItem(SESSION_EXPIRES_AT_KEY);
-  const expiresAt = rawExpiry ? Number(rawExpiry) : NaN;
-  const now = Date.now();
-
-  if (!Number.isFinite(expiresAt)) {
-    return "anonymous";
-  }
-
-  if (expiresAt <= now) {
-    localStorage.removeItem(TOKEN_KEY);
-    writeTokenCookie("", 0);
-    document.cookie = "token=; Path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC";
-    return "expired";
-  }
-
-  const token = localStorage.getItem(TOKEN_KEY) || readTokenCookie();
-  if (!token) {
-    return "anonymous";
-  }
-
-  const remainingSeconds = Math.max(1, Math.floor((expiresAt - now) / 1000));
-  localStorage.setItem(TOKEN_KEY, token);
-  writeTokenCookie(token, remainingSeconds);
-  return "valid";
+  return renewSession() ? "valid" : "anonymous";
 }
