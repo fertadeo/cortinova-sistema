@@ -4,6 +4,7 @@ import { Button, Card, CardBody } from "@heroui/react";
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { BudgetOption } from '../types/budget';
+import { buildPresupuestoPdfFileName, downloadJsPdf } from '../lib/pdfDownload';
 
 interface BudgetResumeProps {
   presupuestoData: {
@@ -350,14 +351,14 @@ const BudgetResume = React.forwardRef<BudgetResumeRef, BudgetResumeProps>(({ pre
         }
       }
 
-      // Limpiar el nombre del cliente para usar como nombre de archivo
-      const nombreCliente = presupuestoData.cliente.nombre
-        ?.replace(/[^a-zA-Z0-9\s]/g, '')
-        ?.replace(/\s+/g, '-')
-        ?.toLowerCase() || 'cliente';
-      
-      const tipoPresupuesto = presupuestoData.esEstimativo ? 'Estimativo' : 'Presupuesto';
-      pdf.save(`${tipoPresupuesto}-${presupuestoData.numeroPresupuesto}-${nombreCliente}.pdf`);
+      // El número identifica el archivo. El nombre del cliente solo entra como
+      // un slug corto: si se renombra, o trae acentos, espacios o símbolos, la descarga sigue.
+      const filename = buildPresupuestoPdfFileName({
+        esEstimativo: presupuestoData.esEstimativo,
+        numeroPresupuesto: presupuestoData.numeroPresupuesto,
+        clienteNombre: presupuestoData.cliente?.nombre,
+      });
+      downloadJsPdf(pdf, filename);
     } catch (error) {
       console.error('Error generating PDF:', error);
       alert('Hubo un error al generar el PDF. Por favor intente nuevamente.');

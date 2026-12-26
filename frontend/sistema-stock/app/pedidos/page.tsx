@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Table, TableHeader, TableColumn, TableBody, TableRow, TableCell, Chip, Input, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Button, Tooltip, Modal, ModalContent, ModalHeader, ModalBody, ModalFooter } from "@heroui/react";
 import { PedidoEstado, estadoColors } from "@/types/pedido";
 import { jsPDF } from "jspdf";
+import { buildPedidoPdfFileName, downloadJsPdf } from "@/lib/pdfDownload";
 import Notification from "@/components/notification";
 
 const pesos = (importe: number) => Number(importe).toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
@@ -421,7 +422,7 @@ const DetalleModal = ({ actualizarPago, isOpen, onClose, pedido, onMarcarComoLis
       yPos += 15; // Espacio entre productos
     });
     
-    doc.save(`pedido-confeccion-${pedido.pedido_json.numeroPresupuesto}.pdf`);
+    downloadJsPdf(doc, buildPedidoPdfFileName(pedido.pedido_json?.numeroPresupuesto));
   };
 
   return (
